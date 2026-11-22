@@ -36,7 +36,7 @@ const groups: { title: string; items: NavItem[] }[] = [
       { id: 'fake-bots', label: 'Fake bots', icon: 'i-lucide-shield-alert', description: 'Requests using a known bot\'s user agent from an address outside that bot\'s published ranges.' },
       { id: 'bot-ips', label: 'Bot IPs', icon: 'i-lucide-network', description: 'Activity per IP address for registered bots. Use the Bot filter to look at one.' },
       { id: 'ai-crawlers', label: 'AI crawlers', icon: 'i-lucide-brain', description: 'AI training crawlers, AI search crawlers and user-triggered AI fetches.' },
-      { id: 'undeclared', label: 'Undeclared', icon: 'i-lucide-ghost', description: 'Tools, HTTP libraries, and empty or unrecognised user agents.' },
+      { id: 'undeclared', label: 'Undeclared', icon: 'i-lucide-ghost', description: 'Tools, HTTP libraries, empty or unrecognised user agents, and browsers coming from hosting networks.' },
     ],
   },
   {

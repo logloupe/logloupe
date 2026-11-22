@@ -8,6 +8,7 @@
 //! DB-IP Lite is licensed CC BY 4.0: show "IP geolocation by DB-IP" with a
 //! link to https://db-ip.com wherever its data is displayed.
 
+use std::collections::HashMap;
 use std::io::Read;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
@@ -119,6 +120,35 @@ impl GeoDb {
             location.asn_org = record.autonomous_system_organization;
         }
         location
+    }
+
+    /// Every network owner in the ASN database: AS number, name and how many
+    /// address blocks it has, busiest first. Empty without an ASN database.
+    /// This walks the whole file, so it is for tools, not for reports.
+    pub fn asn_owners(&self) -> Vec<(u32, String, u64)> {
+        let mut owners: HashMap<u32, (String, u64)> = HashMap::new();
+        if let Some(reader) = &self.asn
+            && let Ok(networks) = reader.networks(Default::default())
+        {
+            for record in networks
+                .flatten()
+                .filter_map(|n| n.decode::<AsnRecord>().ok().flatten())
+            {
+                let Some(asn) = record.autonomous_system_number else {
+                    continue;
+                };
+                let entry = owners.entry(asn).or_insert_with(|| {
+                    (record.autonomous_system_organization.unwrap_or_default(), 0)
+                });
+                entry.1 += 1;
+            }
+        }
+        let mut owners: Vec<_> = owners
+            .into_iter()
+            .map(|(asn, (name, blocks))| (asn, name, blocks))
+            .collect();
+        owners.sort_unstable_by(|a, b| b.2.cmp(&a.2).then(a.0.cmp(&b.0)));
+        owners
     }
 }
 

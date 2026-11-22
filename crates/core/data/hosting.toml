@@ -1,0 +1,77 @@
+# Which networks count as hosting (data centres, clouds, VPS and VPN
+# providers) rather than the access networks people browse from. Copy this
+# file to <data-dir>/hosting.toml to edit it.
+#
+# It is used by the "undeclared" report to pick out browser user agents that
+# come from hosting networks. A network is identified by its AS number and the
+# owner's name, both from the installed network (ASN) database.
+#
+# Order of checks, first match wins:
+#   1. [not_hosting] asns
+#   2. [hosting] asns
+#   3. [not_hosting] names
+#   4. [hosting] names
+#
+# Names are matched against the owner's name, ignoring case and punctuation,
+# as whole words: "ovh" matches "OVH SAS" but not "Movhaul". A `*` at the
+# start or end of a name matches any letters there: "cloud*" matches "Cloud",
+# "Clouds" and "Cloudways"; "*host" matches "Host" and "Bluehost".
+#
+# To see what these rules catch in the installed network database:
+#   cargo run --release -p logloupe-core --example hosting_check
+
+[hosting]
+# Only for networks whose owner's name cannot tell them apart:
+#   396982  Google Cloud. Google's own services, which real people's browsers
+#           go through, are on other networks under the same name.
+#   63949   Linode, listed under Akamai's name, which is a CDN everywhere else.
+#   136907  Huawei Cloud, listed under the name of Huawei's international company.
+asns = [396982, 63949, 136907]
+
+names = [
+  # General words.
+  "*hosting", "hosted", "host*", "*host",
+  "server*", "*server", "*servers",
+  "cloud*", "*cloud",
+  "datacenter*", "datacentre*", "data center*", "data centre*",
+  "vps*", "*vps", "vds", "colocation", "dedicated",
+
+  # Clouds.
+  "amazon", "aws", "microsoft", "oracle", "alibaba", "aliyun", "tencent",
+  "digitalocean", "linode", "vultr", "constant company", "choopa",
+  "softlayer", "rackspace", "scaleway", "upcloud", "kamatera", "gcore",
+  "g core labs", "vercel", "netlify", "heroku", "fly io",
+
+  # Hosting companies whose names have none of the general words.
+  "ovh", "hetzner", "contabo", "leaseweb", "ionos", "strato", "netcup",
+  "godaddy", "namecheap", "unified layer", "colocrossing", "liquid web",
+  "hivelocity", "worldstream", "frantech", "buyvm", "zenlayer", "selectel",
+  "quadranet", "psychz", "nocix", "sharktech", "multacom", "enzu",
+  "limestone networks", "performive", "reliablesite", "equinix",
+  "sakura internet", "it7 networks", "clouvider", "latitude sh", "aptum",
+  "timeweb", "gsl networks",
+
+  # Networks mostly used by VPN and proxy services.
+  "m247", "datacamp", "packethub",
+]
+
+[not_hosting]
+asns = []
+
+names = [
+  # Content delivery networks and private relays. People's browsers come out
+  # of these (Cloudflare WARP, iCloud Private Relay), and a site behind a CDN
+  # that logs the CDN's address would have every visitor flagged.
+  "cloudflare", "fastly", "akamai technologies", "akamai international",
+
+  # Company web gateways: staff browsing from the office.
+  "zscaler", "netskope", "palo alto networks", "cisco",
+
+  # Access networks that happen to have a general word in their name.
+  "telecom*", "telekom*", "telco", "telefon*", "broadband", "mobile",
+  "wireless", "cable*", "fiber", "fibre", "dsl",
+  "universit*", "college", "school*",
+
+  # Broadband providers caught by "*host".
+  "afrihost",
+]

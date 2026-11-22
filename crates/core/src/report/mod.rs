@@ -226,8 +226,8 @@ pub const REPORTS: &[ReportInfo] = &[
     },
     ReportInfo {
         name: "undeclared",
-        description: "Tools, HTTP libraries, and empty or unrecognised user agents.",
-        tables: &["by_agent", "by_ip"],
+        description: "Tools, HTTP libraries, empty or unrecognised user agents, and browser user agents coming from hosting networks.",
+        tables: &["by_agent", "by_ip", "hosting_networks", "hosting_ips"],
         run: bots::undeclared,
     },
     ReportInfo {

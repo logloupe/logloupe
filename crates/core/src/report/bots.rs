@@ -4,6 +4,7 @@
 use super::ColumnType::{Datetime, Integer, String as Text};
 use super::{ColumnType, ReportParams, ReportResult, Scope, TableSpec, col, quote};
 use crate::bots::Registry;
+use crate::classify::HostingRules;
 use crate::error::Result;
 use crate::store::Store;
 
@@ -289,6 +290,38 @@ pub fn ai_crawlers(store: &Store, params: &ReportParams) -> Result<ReportResult>
     )
 }
 
+/// An address from a hosting network is listed once it has asked for this
+/// many pages with a browser user agent. Fewer is as likely to be a person on
+/// a VPN as a scraper.
+const HOSTING_IP_MIN_PAGES: u32 = 20;
+
+/// Makes the hosting networks among the site's rows available to SQL as the
+/// temporary table `loga_hosting`. Returns how many networks the rows have
+/// in all, which is zero when they carry no network (ASN) data.
+fn load_hosting(scope: &Scope<'_>, store: &Store) -> Result<usize> {
+    let rules = HostingRules::load(store.data_root())?;
+    let conn = scope.conn();
+    let mut stmt = conn.prepare(
+        "SELECT asn, any_value(asn_org) FROM requests WHERE asn IS NOT NULL GROUP BY asn",
+    )?;
+    let networks: Vec<(u32, Option<String>)> = stmt
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<duckdb::Result<_>>()?;
+    let hosting: Vec<String> = networks
+        .iter()
+        .filter(|(asn, owner)| rules.is_hosting(*asn, owner.as_deref()))
+        .map(|(asn, _)| format!("({asn})"))
+        .collect();
+    conn.execute_batch("CREATE OR REPLACE TEMP TABLE loga_hosting (asn UINTEGER)")?;
+    if !hosting.is_empty() {
+        conn.execute_batch(&format!(
+            "INSERT INTO loga_hosting VALUES {}",
+            hosting.join(", ")
+        ))?;
+    }
+    Ok(networks.len())
+}
+
 pub fn undeclared(store: &Store, params: &ReportParams) -> Result<ReportResult> {
     let mut scope = Scope::new(store, params)?;
     scope.raw_only();
@@ -297,11 +330,29 @@ pub fn undeclared(store: &Store, params: &ReportParams) -> Result<ReportResult> 
         scope.filter
     );
     let rows = "requests r JOIN user_agents u USING (ua_id)";
+    let hosting_filter = format!("{} AND u.category = 'browser'", scope.filter);
+    let hosting_rows =
+        "requests r JOIN user_agents u USING (ua_id) JOIN loga_hosting h ON h.asn = r.asn";
+    let pages = "count(*) FILTER (WHERE r.is_page) AS pages";
     scope.notes.push(
-        "Tools, HTTP libraries, empty user agents and unrecognised ones. Browser user agents coming \
-         from data-centre networks will be added here once network (ASN) data is available."
+        "by_agent and by_ip: tools, HTTP libraries, empty user agents and unrecognised ones."
             .to_owned(),
     );
+    if load_hosting(&scope, store)? == 0 {
+        scope.notes.push(
+            "The hosting tables are empty because these rows have no network (ASN) data. Run \
+             `logloupe geo update`, then `logloupe reenrich`."
+                .to_owned(),
+        );
+    } else {
+        scope.notes.push(format!(
+            "hosting_networks and hosting_ips: requests with a browser user agent from hosting networks \
+             (data centres, clouds, VPS and VPN providers), which is where scrapers posing as browsers \
+             usually run. Some are real people on a VPN, so treat these as leads to look into, not as \
+             proof. hosting_ips leaves out addresses with fewer than {HOSTING_IP_MIN_PAGES} page requests. \
+             Which networks count as hosting is decided by the rules in hosting.toml, which can be edited."
+        ));
+    }
     scope.finish(
         "undeclared",
         vec![
@@ -340,6 +391,55 @@ pub fn undeclared(store: &Store, params: &ReportParams) -> Result<ReportResult> 
                      FROM {rows} WHERE {filter} GROUP BY 1, 2, 3"
                 ),
                 order_by: "hits DESC, ip",
+                totals: None,
+            },
+            TableSpec {
+                name: "hosting_networks",
+                columns: vec![
+                    col("asn", Integer),
+                    col("asn_org", Text),
+                    col("hits", Integer),
+                    col("pages", Integer),
+                    col("ips", Integer),
+                    col("errors", Integer),
+                ],
+                sql: format!(
+                    "SELECT r.asn, any_value(r.asn_org) AS asn_org, count(*) AS hits, {pages},
+                            count(DISTINCT r.ip) AS ips, count(*) FILTER (WHERE r.status >= 400) AS errors
+                     FROM {hosting_rows} WHERE {hosting_filter} GROUP BY r.asn"
+                ),
+                order_by: "hits DESC, asn",
+                totals: Some((
+                    vec![col("hits", Integer), col("pages", Integer), col("ips", Integer)],
+                    format!(
+                        "SELECT count(*) AS hits, {pages}, count(DISTINCT r.ip) AS ips
+                         FROM {hosting_rows} WHERE {hosting_filter}"
+                    ),
+                )),
+            },
+            TableSpec {
+                name: "hosting_ips",
+                columns: vec![
+                    col("ip", Text),
+                    col("asn", Integer),
+                    col("asn_org", Text),
+                    col("country", Text),
+                    col("hits", Integer),
+                    col("pages", Integer),
+                    col("user_agents", Integer),
+                    col("errors", Integer),
+                    col("first_seen", Datetime),
+                    col("last_seen", Datetime),
+                ],
+                sql: format!(
+                    "SELECT r.ip, any_value(r.asn) AS asn, any_value(r.asn_org) AS asn_org,
+                            any_value(r.country) AS country, count(*) AS hits, {pages},
+                            count(DISTINCT r.ua_id) AS user_agents,
+                            count(*) FILTER (WHERE r.status >= 400) AS errors, {SEEN}
+                     FROM {hosting_rows} WHERE {hosting_filter} GROUP BY r.ip
+                     HAVING count(*) FILTER (WHERE r.is_page) >= {HOSTING_IP_MIN_PAGES}"
+                ),
+                order_by: "pages DESC, hits DESC, ip",
                 totals: None,
             },
         ],

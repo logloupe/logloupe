@@ -73,6 +73,7 @@ A data directory (OS-appropriate via the `directories` crate; overridable with `
 ```
 <data-dir>/
 ├── config.toml             # global settings
+├── bots.toml, sources.toml, hosting.toml   # optional: the user's own copies of the built-in rules
 ├── sites/
 │   ├── <site-slug>.duckdb  # one database file per site
 │   └── ...
@@ -348,6 +349,8 @@ Range handling:
 
 Also flag, as a separate report rather than a `bot_verify` value: browser-like user agents coming from data-centre ASNs at high volume (likely undeclared bots).
 
+**Which networks are hosting ones.** Nothing free and offline says so: the DB-IP Lite and GeoLite2 files carry an AS number and an owner's name, not a network type, and commercial databases that do carry one are paid. So it is decided by rules in an editable data file, `crates/core/data/hosting.toml` (overridden by `<data-dir>/hosting.toml`), in this order: AS numbers that are not hosting, AS numbers that are, owner names that are not, owner names that are. Names match whole words, ignoring case and punctuation, with `*` leaving either end open. Names carry almost all of it, because the report shows the name next to every row and a wrong rule is then visible; numbers are only for networks whose name is shared with something else (Google Cloud, Linode under Akamai's name). Content delivery networks and private relays, company web gateways, and names that look like telecoms or universities are "not hosting", since real people's browsers come out of them. The verdict is worked out when a report runs, from the `asn` and `asn_org` already stored, so editing the rules needs no re-enrichment. Known weaknesses: a network that sells both hosting and home broadband gets one verdict, and VPN users are real people on hosting addresses, which is why the report lists addresses only above a page count and calls them leads.
+
 ### 5.2 Country and ASN
 
 Read local `.mmdb` files. Default to DB-IP Lite (country + ASN; free, no account, attribution required), with MaxMind GeoLite2 supported if the user supplies their own files or licence key. Confirm current licence terms and download URLs before wiring in an auto-download. `logloupe geo update` fetches the monthly files. If no database is present, ingest still works and the columns are NULL.
@@ -397,7 +400,7 @@ Reports:
 2. Fake bots: requests claiming a registered bot from outside its ranges; grouped by claimed bot, IP, ASN, country; with the paths they targeted.
 3. Bot IPs: activity per IP for a chosen bot.
 4. AI crawlers: training vs search vs user-triggered fetches, per operator, with top URLs.
-5. Undeclared automation: tools/libraries, empty UAs, and browser UAs from data-centre ASNs.
+5. Undeclared automation: tools/libraries, empty UAs, and browser UAs from data-centre ASNs. The last is two tables, both restricted to browser user agents on hosting networks (5.1): `hosting_networks`, one row per network with hits, pages, addresses and errors, and `hosting_ips`, the addresses with 20 or more page requests, with how many different user agents each sent. The networks table has no floor because scraping spread thinly over many addresses only shows up there.
 
 ### 6.3 Abuse and denial of service
 

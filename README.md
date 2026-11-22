@@ -4,7 +4,7 @@ Analyses web server access logs: traffic sources, bots, abuse and crawl problems
 
 One Rust engine (`crates/core`) with a command-line tool (`crates/cli`) and a desktop app (`crates/app`). The full design is in [spec.md](spec.md), and what is done and what is left is in [TODO.md](TODO.md).
 
-Status: **early release.** Working today: ingest of plain and gzip combined-format logs (nginx, Apache, cPanel), de-duplication, traffic, bot and abuse reports, bot verification, country and network lookup, and block lists. Built since the last release: fetching logs from a server over SSH, and the SEO crawl reports (what verified search crawlers fetched, the errors and redirects they were served, crawl waste, robots.txt and sitemap fetches, Googlebot smartphone against desktop), sortable tables, a time zone picker, and an MCP server so an AI assistant can read the reports. Not built yet: custom log formats, and the reports that need a sitemap (uncrawled and orphan URLs). The desktop app is only built for Windows so far.
+Status: **early release.** Working today: ingest of plain and gzip combined-format logs (nginx, Apache, cPanel), de-duplication, traffic, bot and abuse reports, bot verification, country and network lookup, block lists, fetching logs from a server over SSH, the SEO crawl reports (what verified search crawlers fetched, the errors and redirects they were served, crawl waste, robots.txt and sitemap fetches, Googlebot smartphone against desktop), sortable tables, a time zone picker, and an MCP server so an AI assistant can read the reports. Built since the last release: browser user agents coming from hosting networks, in the Undeclared report. Not built yet: custom log formats, and the reports that need a sitemap (uncrawled and orphan URLs). The desktop app is only built for Windows so far.
 
 ## Download and install
 
@@ -35,8 +35,6 @@ logloupe db stats
 
 ## Fetching logs from a server
 
-Not in a release yet; build from source to use it.
-
 ```
 logloupe remote set example --host web1 --path '/var/log/nginx/access.log*'
 logloupe remote list example        # what is on the server, and what a fetch would download
@@ -54,8 +52,6 @@ logloupe fetch example --days 30    # the first time, on a server with years of 
 In the app this is on the Ingest screen, under "Fetch from a server". The design and the rules for what is accepted as a host or path are in [spec.md](spec.md) section 9.
 
 ## Using it from an AI assistant (MCP)
-
-Not in a release yet; build from source to use it.
 
 `logloupe mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server on standard input and output, so an assistant can read your sites alongside its other data. It offers four tools, all read-only: `list_sites`, `list_reports`, `run_report` (every report, with the same filters, paging and sorting as the command line) and `block_list`. Started as `logloupe mcp --allow-fetch`, it adds a fifth, `fetch_logs`, which lets the assistant pull the latest logs for a site that has a server set up (see below).
 
@@ -112,7 +108,12 @@ logloupe geo update             # download the free DB-IP Lite country and ASN d
 logloupe geo status
 logloupe reenrich example       # fill in country and network for rows already ingested
 logloupe report example top-ips --table by_asn
+logloupe report example undeclared --table hosting_networks
 ```
+
+With network data in place, the `undeclared` report also lists requests that carry a browser user agent but come from hosting networks (data centres, clouds, VPS and VPN providers), which is where scrapers posing as browsers usually run. `hosting_networks` has one row per network; `hosting_ips` has the addresses that asked for 20 pages or more. Some of these are real people on a VPN, so they are leads to look into, not proof. Not in a release yet; build from source to use it.
+
+There is no free list of which networks are hosting ones, so this is decided by rules over the network's AS number and owner's name, in `crates/core/data/hosting.toml`; a copy at `<data-dir>/hosting.toml` overrides it, and the rules apply the next time a report runs. Content delivery networks, company web gateways and anything that looks like a telecoms or university network are left out. To see what the rules make of every network in the installed database, run `cargo run --release -p logloupe-core --example hosting_check` (add `--find <text>` to look up an owner by name).
 
 The app has the same under Settings. To use MaxMind instead, put your own `GeoLite2-Country.mmdb` and `GeoLite2-ASN.mmdb` in `<data-dir>/geo/`; they take priority over the DB-IP files. With no database installed, ingest still works and those columns stay empty.
 

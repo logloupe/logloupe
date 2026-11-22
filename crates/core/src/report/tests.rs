@@ -1123,3 +1123,98 @@ fn crawl_waste_housekeeping_and_googlebot_split() {
     );
     assert_eq!(rows(&result, "series").len(), 3);
 }
+
+#[test]
+fn undeclared_lists_browsers_from_hosting_networks() {
+    // .20 asks for 25 pages (one is missing, so 24 count) and a stylesheet from a hosting network, with two
+    // browser user agents; .21 asks for 3 pages from the same network; .22 asks
+    // for 25 pages from an access network; .23 is curl on the hosting network.
+    const FIREFOX: &str =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0";
+    let mut log = String::new();
+    for n in 0..25 {
+        let when = format!("14/Nov/2026:10:{n:02}:00");
+        let ua = if n < 5 { FIREFOX } else { CHROME };
+        let status = if n == 0 { 404 } else { 200 };
+        log += &line(20, &when, &format!("/page-{n}/"), status, "-", ua);
+        log += &line(22, &when, &format!("/page-{n}/"), 200, "-", CHROME);
+        if n < 3 {
+            log += &line(21, &when, &format!("/page-{n}/"), 200, "-", CHROME);
+        }
+    }
+    log += &line(20, "14/Nov/2026:11:00:00", "/style.css", 200, "-", CHROME);
+    log += &line(23, "14/Nov/2026:11:00:00", "/", 200, "-", "curl/8.5.0");
+
+    let tmp = TempDataDir::new("report-hosting");
+    let mut store = Store::create(
+        &tmp.0,
+        "site",
+        &SiteSettings::default(),
+        &OpenOptions::default(),
+    )
+    .unwrap();
+    let path = tmp.0.root().join("access.log");
+    std::fs::write(&path, log).unwrap();
+    ingest(
+        &mut store,
+        &[path],
+        &IngestOptions::default(),
+        &mut |_| {},
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+
+    // No network data yet: the tables are empty and a note says why.
+    let result = run(&store, "undeclared", &ReportParams::default()).unwrap();
+    assert!(rows(&result, "hosting_networks").is_empty());
+    assert!(rows(&result, "hosting_ips").is_empty());
+    assert!(result.notes.iter().any(|n| n.contains("geo update")));
+    assert_eq!(rows(&result, "by_agent").len(), 1);
+
+    store
+        .conn
+        .execute_batch(
+            "UPDATE requests SET asn = 64500, asn_org = 'Example Hosting Ltd', country = 'NL'
+               WHERE ip IN ('203.0.113.20', '203.0.113.21', '203.0.113.23');
+             UPDATE requests SET asn = 64501, asn_org = 'Example Broadband' WHERE ip = '203.0.113.22';",
+        )
+        .unwrap();
+    let result = run(&store, "undeclared", &ReportParams::default()).unwrap();
+    assert!(!result.notes.iter().any(|n| n.contains("geo update")));
+    assert_eq!(
+        rows(&result, "hosting_networks"),
+        vec![
+            json!({"asn": 64500, "asn_org": "Example Hosting Ltd", "hits": 29, "pages": 27,
+                    "ips": 2, "errors": 1})
+        ]
+    );
+    assert_eq!(
+        table(&result, "hosting_networks").totals,
+        json!({"hits": 29, "pages": 27, "ips": 2})
+            .as_object()
+            .unwrap()
+            .clone()
+    );
+    assert_eq!(
+        rows(&result, "hosting_ips"),
+        vec![
+            json!({"ip": "203.0.113.20", "asn": 64500, "asn_org": "Example Hosting Ltd",
+                    "country": "NL", "hits": 26, "pages": 24, "user_agents": 2, "errors": 1,
+                    "first_seen": "2026-11-14 10:00:00", "last_seen": "2026-11-14 11:00:00"})
+        ]
+    );
+    // The tool is still in the tables it was always in.
+    assert_eq!(rows(&result, "by_ip")[0]["ip"], "203.0.113.23");
+
+    // A copy of the rules in the data directory replaces the built-in ones.
+    std::fs::write(
+        tmp.0.root().join("hosting.toml"),
+        "[hosting]\nnames = [\"broadband\"]\n",
+    )
+    .unwrap();
+    let result = run(&store, "undeclared", &ReportParams::default()).unwrap();
+    let networks = rows(&result, "hosting_networks");
+    assert_eq!(networks.len(), 1);
+    assert_eq!(networks[0]["asn"], 64501);
+    assert_eq!(rows(&result, "hosting_ips")[0]["ip"], "203.0.113.22");
+}
