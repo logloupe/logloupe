@@ -183,4 +183,53 @@ await evaluate(`window.__t.nav('Overview')`)
 await evaluate(`window.__t.settled()`)
 await hoverChart(0.56)
 await shot('overview-burst-day')
+await parkPointer()
+
+// 7. SEO reports, over the whole week again.
+await evaluate(`window.__t.setDate(0, '2026-11-08'); window.__t.setDate(1, '2026-11-14'); window.__t.wait(600)`)
+await evaluate(`window.__t.settled()`)
+await evaluate(`window.__t.nav('Crawl overview')`)
+await hoverChart()
+await shot('seo-crawl-overview')
+await parkPointer()
+await evaluate(`window.__t.nav('Crawled URLs')`)
+await shot('seo-crawled-urls')
+await evaluate(`window.__t.nav('Crawl errors')`)
+await shot('seo-crawl-errors')
+await evaluate(`window.__t.nav('Googlebot split')`)
+await hoverChart()
+await shot('seo-googlebot')
+await parkPointer()
+
+// Manage screens have no report table, so they are opened without waiting for one.
+const openScreen = (label) =>
+  evaluate(`(async () => {
+    const b = [...document.querySelectorAll('nav button')].find((x) => x.textContent.trim() === '${label}')
+    if (!b) throw new Error('no nav item ${label}')
+    b.click()
+    await window.__t.wait(1500)
+  })()`)
+const card = (title) =>
+  evaluate(`(() => {
+    const h = [...document.querySelectorAll('main section h2')].find((x) => x.textContent.trim() === '${title}')
+    if (!h) throw new Error('no card ${title}')
+    const s = h.closest('section')
+    s.scrollIntoView({ block: 'start' })
+    return window.__t.rect(s)
+  })()`)
+
+// 8. Ingest, with a server set up for the site (the site needs one set with
+// "logloupe remote set" first; nothing here connects to it).
+await openScreen('Ingest')
+await shot('ingest')
+const fetchCard = await card('Fetch from a server')
+await sleep(300)
+await shot('ingest-fetch-detail', { ...fetchCard, scale: 2 })
+
+// 9. Settings: the card that sets up an AI assistant. It shows the app's own
+// path and data folder, so run the app from a folder with no personal names.
+await openScreen('Settings')
+const assistantCard = await card('Use with an AI assistant')
+await sleep(300)
+await shot('settings-assistant', { ...assistantCard, scale: 2 })
 ws.close()
