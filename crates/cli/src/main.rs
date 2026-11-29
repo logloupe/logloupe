@@ -56,8 +56,14 @@ struct Global {
     /// Never fetch anything: use only the cached bot IP ranges
     #[arg(long, global = true)]
     offline: bool,
-    /// Check bots by reverse DNS as well (looks up addresses with your DNS resolver)
-    #[arg(long, global = true)]
+    /// Skip reverse DNS checks of bots. They are on by default and send the
+    /// addresses being checked to your DNS resolver; --offline skips them too
+    #[arg(long = "no-dns", global = true)]
+    no_dns: bool,
+    /// Accepted so that scripts written when reverse DNS was off by default
+    /// keep working; it is now the default
+    #[arg(long, global = true, hide = true, conflicts_with = "no_dns")]
+    #[allow(dead_code)]
     dns: bool,
 }
 
@@ -199,9 +205,6 @@ struct IngestArgs {
     /// Override the site's overlap policy: error, skip or allow
     #[arg(long)]
     overlap: Option<String>,
-    /// Skip reverse DNS lookups
-    #[arg(long = "no-dns")]
-    no_dns: bool,
 }
 
 #[derive(Args)]
@@ -219,9 +222,6 @@ struct FetchArgs {
     /// Override the site's overlap policy: error, skip or allow
     #[arg(long)]
     overlap: Option<String>,
-    /// Skip reverse DNS lookups
-    #[arg(long = "no-dns")]
-    no_dns: bool,
 }
 
 #[derive(Subcommand)]
@@ -472,7 +472,7 @@ fn run(cli: Cli, json: bool) -> Result<()> {
         quiet: cli.global.quiet,
         json,
         offline: cli.global.offline,
-        dns: cli.global.dns && !cli.global.offline,
+        dns: !cli.global.no_dns && !cli.global.offline,
     };
     match cli.command {
         Command::Mcp { allow_fetch } => serve_mcp(app, allow_fetch),
@@ -728,7 +728,7 @@ fn run_ingest(app: &App, args: IngestArgs) -> Result<()> {
         format: (args.format != "auto").then(|| args.format.clone()),
         force: args.force,
         overlap: args.overlap.as_deref().map(str::parse).transpose()?,
-        dns: app.dns && !args.no_dns,
+        dns: app.dns,
     };
 
     refresh_ranges(app);
@@ -940,7 +940,7 @@ fn run_fetch(app: &App, args: FetchArgs) -> Result<()> {
             format: (args.format != "auto").then(|| args.format.clone()),
             force: args.force,
             overlap: args.overlap.as_deref().map(str::parse).transpose()?,
-            dns: app.dns && !args.no_dns,
+            dns: app.dns,
         },
     };
 
@@ -1376,7 +1376,7 @@ fn reenrich(app: &App, slug: &str) -> Result<()> {
                     String::new()
                 }
             ),
-            None => app.note("Reverse DNS checks were not run. Add --dns to verify bots that publish no IP list."),
+            None => app.note("Reverse DNS checks were not run (--no-dns or --offline was given), so bots that publish no IP list stay unverifiable."),
         }
     }
     Ok(())

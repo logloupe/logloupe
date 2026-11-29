@@ -113,7 +113,8 @@ Things built and tested in the engine or from the command line, but not exercise
 ### Command line
 
 - [x] `site`, `ingest`, `report`, `reports`, `db`, `ranges`, `geo`, `reenrich`, `blocklist` (7.1)
-- [x] `--json`, `--offline`, `--dns`, `--wait-lock`, exit code 75 when a site is locked
+- [x] `--json`, `--offline`, `--no-dns`, `--wait-lock`, exit code 75 when a site is locked
+- [x] Reverse DNS on by default in the CLI as in the app (2026-11-29), so both give the same verdicts; `--no-dns` or `--offline` skips it, and the old `--dns` is still accepted and does nothing. Not in a release yet. `logloupe-app mcp --allow-fetch` still fetches without lookups, because it cannot see the app's Settings switch
 - [x] `remote set|show|remove|list` and `fetch` (9.7)
 - [x] `site timezones [search]`
 - [x] `mcp`: a read-only Model Context Protocol server on standard input and output, for AI assistants (7.3). Four tools: `list_sites`, `list_reports`, `run_report`, `block_list`. The protocol and tools are in `crates/core/src/mcp.rs`; the command is only the transport

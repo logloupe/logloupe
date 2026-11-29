@@ -313,7 +313,7 @@ Verification order for a request whose UA claims a registered bot. The first rul
 5. The bot has published ranges, or step 3 gave a clean negative → `fake`.
 6. Otherwise (no ranges, and DNS off or failed) → `unverifiable`.
 
-DNS lookups are optional (off by default in the CLI, on in the app), run only for IPs that reach step 3, once per distinct IP, and are cached. Rows from a proxied file with no real client IP skip all of this and are `unverifiable` (4.2).
+DNS lookups are on by default in both the CLI and the app, and can be switched off (`--no-dns`, or "Reverse DNS checks" in the app's Settings; `--offline` skips them too). They were off by default in the CLI until 2026-11-29 and were turned on so that both give the same verdicts for the same log; `--dns` is still accepted and does nothing. The app's headless MCP server (`logloupe-app mcp --allow-fetch`) cannot see the Settings switch, so its fetches do not do lookups. They run only for IPs that reach step 3, once per distinct IP, and are cached. Rows from a proxied file with no real client IP skip all of this and are `unverifiable` (4.2).
 
 Range sources to seed the registry with. The first four rows were already in production use in nginx bot-verification rules before this tool existed; reuse the same URLs and matching rules so the app and the servers agree on what counts as verified. They all share one JSON shape: `{"creationTime": "...", "prefixes": [{"ipv4Prefix": "..."}, {"ipv6Prefix": "..."}]}`.
 
@@ -463,7 +463,7 @@ logloupe site add <slug> --host example.com [--host www.example.com] [--timezone
                      [--edge-cache true|false]
 logloupe site list | show <slug> | set <slug> [same options as add] | remove <slug>
 logloupe site timezones [search]       # the names --timezone accepts
-logloupe ingest <slug> <files or globs...> [--format auto|combined|<name>] [--force] [--overlap error|skip|allow] [--no-dns]
+logloupe ingest <slug> <files or globs...> [--format auto|combined|<name>] [--force] [--overlap error|skip|allow]
 logloupe report <slug> <report-name> [--from DATE] [--to DATE] [filters...] [--table NAME] [--sort COLUMN [--desc]]
                      [--limit N] [--offset N] [--format json|table|csv]
 logloupe reports                       # list available report names, their tables and their parameters
@@ -476,7 +476,7 @@ logloupe reenrich <slug> [--from DATE] [--to DATE] [--only ua,source,geo,bots]
 logloupe mcp [--allow-fetch]           # serve the reports to an AI assistant on stdin and stdout (7.3)
 ```
 
-Global flags: `--data-dir`, `--memory-limit`, `--threads`, `--wait-lock <seconds>`, `--quiet`, `--json`, `--offline` (never fetch; use only the cached ranges).
+Global flags: `--data-dir`, `--memory-limit`, `--threads`, `--wait-lock <seconds>`, `--quiet`, `--json`, `--offline` (never fetch; use only the cached ranges; also skips reverse DNS), `--no-dns` (skip reverse DNS checks, which are otherwise on).
 
 `--json` makes every command other than `report` write one JSON document to stdout (site details, ingest results per file, storage figures). `report` uses its own `--format`, because `ingest --format` already means the log format.
 

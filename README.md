@@ -99,7 +99,7 @@ logloupe reenrich example       # re-check stored rows against the current lists
 logloupe report example fake-bots
 ```
 
-Ingest refreshes lists older than a day unless `--offline` is given. The bot list and its sources are in `crates/core/data/bots.toml`; a copy at `<data-dir>/bots.toml` overrides it.
+Ingest refreshes lists older than a day unless `--offline` is given. Bots whose operators publish no list (Amazon, Yandex, Baidu), and addresses outside a published list, are checked by forward-confirmed reverse DNS. This sends those addresses, and only those, to your DNS resolver. Answers are cached for 30 days. It is on by default; `--no-dns` (or `--offline`) skips it, and those bots then stay unverifiable. In the app the switch is "Reverse DNS checks" in Settings. The bot list and its sources are in `crates/core/data/bots.toml`; a copy at `<data-dir>/bots.toml` overrides it.
 
 ## Country and network (ASN) lookup
 
@@ -121,7 +121,7 @@ IP geolocation by [DB-IP](https://db-ip.com), used under its Creative Commons At
 
 ## Security and privacy notes
 
-- **Nothing is sent anywhere.** The only outbound requests are the bot IP lists, the DB-IP database download, reverse DNS lookups, SSH connections to a server you have set up for a site, and (later) sitemap fetches. Each is started by the user or can be turned off with `--offline` / "Work offline". The app bundles its icons and runs under a content security policy that blocks every other connection.
+- **Nothing is sent anywhere.** The only outbound requests are the bot IP lists, the DB-IP database download, reverse DNS lookups, SSH connections to a server you have set up for a site, and (later) sitemap fetches. Each is started by the user or can be turned off: `--offline` for all of them, `--no-dns` (or "Reverse DNS checks" in the app's Settings) for reverse DNS alone. The app bundles its icons and runs under a content security policy that blocks every other connection.
 - **Fetching over SSH treats both ends as untrusted.** The host and the paths you enter are checked before they reach `ssh` or the server's shell: a host cannot start with `-` (which `ssh` would read as an option), and a path may hold only letters, digits, a few punctuation marks and the wildcards `* ? [ ]`. File names the server sends back are checked the same way and quoted, a download is cut off the moment it exceeds the size the server announced, and `ssh` runs in batch mode so it can never sit waiting for a password.
 - **Access logs are personal data.** They contain IP addresses. Keep `samples/` and site databases out of version control and backups you do not control.
 - **Log content is untrusted.** Paths, referrers and user agents are written by whoever sent the request. They are stored through DuckDB's appender, never spliced into SQL; filter values are escaped; report connections are read-only with DuckDB's external file and network access switched off. CSV exports prefix cells that start with `=`, `+`, `-` or `@` with an apostrophe so a spreadsheet does not run them as formulas. The CLI replaces control characters before printing.
