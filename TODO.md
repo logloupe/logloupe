@@ -147,6 +147,7 @@ Things built and tested in the engine or from the command line, but not exercise
 - [x] The commit that did not compile was folded into its fix, so every commit in the history is one that was meant to build
 - [x] Renamed to Logloupe; MIT licence; GitHub organisation and repository (public since 2026-11-17); logloupe.com registered
 - [x] CI on Windows, macOS and Linux: format, clippy, tests
+- [x] GitHub security settings (2026-12-01): Dependabot alerts and security updates, secret scanning with push protection, and monthly grouped version updates for GitHub Actions only (`.github/dependabot.yml`). Cargo and pnpm dependencies are bumped by hand, because a DuckDB or Tauri update needs a long build and a check in the app
 - [x] Release workflow: a `v*` tag builds the Windows setup program and the command-line tool for three systems, with checksums, into a draft GitHub release (13)
 - [x] Synthetic log generator with a burst, fake bots, a query-string loop and both Googlebot crawlers (smartphone and desktop), using only documentation address ranges for anything accused
 - [x] Screenshots from the real app on synthetic data (`tools/screenshots.mjs`)

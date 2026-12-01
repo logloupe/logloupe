@@ -1,0 +1,15 @@
+# Keeps the CI and release workflows on current versions of the actions they
+# use. Cargo and pnpm dependencies are left out on purpose: a DuckDB or Tauri
+# bump needs a long build and a check in the app, so those are updated by
+# hand. Dependabot security updates (a repository setting) still open pull
+# requests for vulnerable dependencies of any kind.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns:
+          - "*"
