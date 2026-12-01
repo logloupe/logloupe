@@ -2,9 +2,13 @@
 
 Analyses web server access logs: traffic sources, bots, abuse and crawl problems. It checks crawlers against the IP ranges their operators publish and against reverse DNS, so a real Googlebot can be told from something pretending to be one, finds bursts of traffic and what caused them, and writes block lists for nginx and Apache. Everything stays on your machine.
 
+![The Logloupe desktop app showing the Overview report for one day: a chart of requests, pages, human and bot traffic by the hour with a spike at 13:00, and the hourly figures in a table below](docs/overview.png)
+
+*One day of a site's traffic, with a spike at 13:00. The Bursts report then shows which network caused it. Screenshot from generated demo data.*
+
 One Rust engine (`crates/core`) with a command-line tool (`crates/cli`) and a desktop app (`crates/app`). The full design is in [spec.md](spec.md), and what is done and what is left is in [TODO.md](TODO.md).
 
-Status: **early release.** Working today: ingest of plain and gzip combined-format logs (nginx, Apache, cPanel), de-duplication, traffic, bot and abuse reports, bot verification, country and network lookup, block lists, fetching logs from a server over SSH, the SEO crawl reports (what verified search crawlers fetched, the errors and redirects they were served, crawl waste, robots.txt and sitemap fetches, Googlebot smartphone against desktop), sortable tables, a time zone picker, and an MCP server so an AI assistant can read the reports. Built since the last release: browser user agents coming from hosting networks, in the Undeclared report. Not built yet: custom log formats, and the reports that need a sitemap (uncrawled and orphan URLs). The desktop app is only built for Windows so far.
+Status: **early release.** Working today: ingest of plain and gzip combined-format logs (nginx, Apache, cPanel), de-duplication, traffic, bot and abuse reports, bot verification, country and network lookup, block lists, fetching logs from a server over SSH, the SEO crawl reports (what verified search crawlers fetched, the errors and redirects they were served, crawl waste, robots.txt and sitemap fetches, Googlebot smartphone against desktop), sortable tables, a time zone picker, and an MCP server so an AI assistant can read the reports. Built since the last release: browser user agents coming from hosting networks, in the Undeclared report; report ranges that start and end at a time of day; reverse DNS checks on by default in the command-line tool. Not built yet: custom log formats, and the reports that need a sitemap (uncrawled and orphan URLs). The desktop app is only built for Windows so far.
 
 ## Download and install
 
