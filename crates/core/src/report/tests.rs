@@ -146,6 +146,91 @@ fn overview() {
 }
 
 #[test]
+fn ranges_can_start_and_end_at_a_time() {
+    let (_tmp, store) = fixture("report-times");
+    let window = |from: Option<&str>, to: Option<&str>| ReportParams {
+        from: from.map(|t| t.parse().unwrap()),
+        to: to.map(|t| t.parse().unwrap()),
+        ..Default::default()
+    };
+    let requests = |params: &ReportParams| {
+        rows(&run(&store, "overview", params).unwrap(), "totals")[0]["requests"].clone()
+    };
+
+    // 10:02, 10:03, 10:04 and 10:05; the end time itself is left out.
+    let narrow = window(Some("2026-11-14T10:02"), Some("2026-11-14T10:06"));
+    assert_eq!(requests(&narrow), 4);
+    let result = run(&store, "overview", &narrow).unwrap();
+    assert_eq!(
+        (result.from_time.as_deref(), result.to_time.as_deref()),
+        (Some("10:02"), Some("10:06"))
+    );
+
+    // A time at one end only: the other end is still the whole day.
+    assert_eq!(requests(&window(Some("2026-11-14 10:30"), None)), 2);
+    assert_eq!(requests(&window(None, Some("2026-11-15T09:00"))), 8);
+    // A day alone still takes in the whole day.
+    let days = run(
+        &store,
+        "overview",
+        &window(Some("2026-11-14"), Some("2026-11-14")),
+    )
+    .unwrap();
+    assert_eq!(rows(&days, "totals")[0]["requests"], 8);
+    assert_eq!((days.from_time, days.to_time), (None, None));
+
+    // The same thing as the app and the MCP server send it.
+    let params: ReportParams =
+        serde_json::from_value(json!({"from": "2026-11-14T10:02", "to": "2026-11-14T10:06"}))
+            .unwrap();
+    assert_eq!(requests(&params), 4);
+
+    let backwards = window(Some("2026-11-14T10:06"), Some("2026-11-14T10:06"));
+    assert!(run(&store, "overview", &backwards).is_err());
+
+    // Bursts measures normal over the whole days, not the narrow window.
+    let bursts = run(&store, "bursts", &narrow).unwrap();
+    assert!(
+        bursts
+            .notes
+            .iter()
+            .any(|n| n.contains("whole days around the range"))
+    );
+}
+
+#[test]
+fn bounds_parse() {
+    let bound = |text: &str| text.parse::<Bound>();
+    let day = NaiveDate::from_ymd_opt(2026, 11, 30).unwrap();
+    assert_eq!(bound("2026-11-30"), Ok(Bound::day(day)));
+    assert_eq!(
+        bound("2026-11-30T14:00"),
+        Ok(Bound::at(day, NaiveTime::from_hms_opt(14, 0, 0).unwrap()))
+    );
+    assert_eq!(
+        bound(" 2026-11-30 14:00:30 "),
+        Ok(Bound::at(day, NaiveTime::from_hms_opt(14, 0, 30).unwrap()))
+    );
+    assert_eq!(
+        bound("2026-11-30T14:00:30").unwrap().to_string(),
+        "2026-11-30T14:00:30"
+    );
+    assert_eq!(
+        bound("2026-11-30T09:05").unwrap().to_string(),
+        "2026-11-30T09:05"
+    );
+    for wrong in [
+        "yesterday",
+        "2026-11-30T25:00",
+        "2026-11-30T",
+        "30/11/2026",
+        "2026-11-30T14",
+    ] {
+        assert!(bound(wrong).is_err(), "{wrong} should be refused");
+    }
+}
+
+#[test]
 fn filters_dates_and_paging() {
     let (_tmp, store) = fixture("report-filters");
     let totals = |params: &ReportParams| {
@@ -229,7 +314,7 @@ fn filters_dates_and_paging() {
         .is_err()
     );
 
-    let day = NaiveDate::from_ymd_opt(2026, 11, 15);
+    let day = NaiveDate::from_ymd_opt(2026, 11, 15).map(Bound::day);
     assert_eq!(
         totals(&ReportParams {
             from: day,

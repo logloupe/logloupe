@@ -2,9 +2,12 @@
 //! and returns the common envelope (spec 7.2), which the CLI and the app both
 //! serialise unchanged.
 
-use chrono::{NaiveDate, SecondsFormat, Utc};
+use std::fmt;
+use std::str::FromStr;
+
+use chrono::{NaiveDate, NaiveDateTime, NaiveTime, SecondsFormat, Timelike, Utc};
 use duckdb::Connection;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value as Json};
 
 use crate::error::{Error, Result};
@@ -59,13 +62,96 @@ impl Filters {
     }
 }
 
+/// One end of a report's range, in the site's time zone: a day, or a day and
+/// a time. Written `2026-11-30`, `2026-11-30T14:00` or `2026-11-30 14:00:30`.
+///
+/// As a start, a day alone means midnight at its beginning. As an end, a day
+/// alone takes in the whole of that day, while a day and a time stop just
+/// before that time, so 14:00 to 15:00 is one hour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Bound {
+    pub date: NaiveDate,
+    pub time: Option<NaiveTime>,
+}
+
+impl Bound {
+    pub fn day(date: NaiveDate) -> Self {
+        Bound { date, time: None }
+    }
+
+    pub fn at(date: NaiveDate, time: NaiveTime) -> Self {
+        Bound {
+            date,
+            time: Some(time),
+        }
+    }
+}
+
+impl From<NaiveDate> for Bound {
+    fn from(date: NaiveDate) -> Self {
+        Bound::day(date)
+    }
+}
+
+impl FromStr for Bound {
+    type Err = String;
+
+    fn from_str(text: &str) -> std::result::Result<Self, String> {
+        let text = text.trim();
+        let wrong =
+            || format!("'{text}' is not a day (2026-11-30) or a day and time (2026-11-30T14:00)");
+        let (day, time) = match text.split_once(['T', ' ']) {
+            Some((day, time)) => (day, Some(time.trim())),
+            None => (text, None),
+        };
+        let date: NaiveDate = day.parse().map_err(|_| wrong())?;
+        let time = match time {
+            None => None,
+            Some(time) => Some(
+                NaiveTime::parse_from_str(time, "%H:%M:%S")
+                    .or_else(|_| NaiveTime::parse_from_str(time, "%H:%M"))
+                    .map_err(|_| wrong())?,
+            ),
+        };
+        Ok(Bound { date, time })
+    }
+}
+
+impl fmt::Display for Bound {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.time {
+            None => write!(f, "{}", self.date),
+            Some(time) => write!(f, "{}T{}", self.date, clock(time)),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Bound {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        String::deserialize(deserializer)?
+            .parse()
+            .map_err(serde::de::Error::custom)
+    }
+}
+
+/// `14:00`, or `14:00:30` when the seconds matter.
+fn clock(time: NaiveTime) -> String {
+    if time.second() == 0 {
+        time.format("%H:%M").to_string()
+    } else {
+        time.format("%H:%M:%S").to_string()
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct ReportParams {
-    /// First day, in the site's time zone. `None` means from the earliest data.
-    pub from: Option<NaiveDate>,
-    /// Last day, inclusive. `None` means to the latest data.
-    pub to: Option<NaiveDate>,
+    /// Start of the range, in the site's time zone. `None` means from the
+    /// earliest data.
+    pub from: Option<Bound>,
+    /// End of the range: a whole day, inclusive, or up to a time. `None`
+    /// means to the latest data.
+    pub to: Option<Bound>,
     pub filters: Filters,
     pub granularity: Option<Granularity>,
     /// Bursts report: requests per minute from one address that count as a
@@ -145,6 +231,11 @@ pub struct ReportResult {
     pub site: String,
     pub from: NaiveDate,
     pub to: NaiveDate,
+    /// Set when the range starts at a time rather than at midnight.
+    pub from_time: Option<String>,
+    /// Set when the range ends just before a time on `to`, rather than
+    /// taking in the whole day.
+    pub to_time: Option<String>,
     pub timezone: String,
     pub generated_at: String,
     pub schema_version: u32,
@@ -451,9 +542,14 @@ pub(crate) struct Scope<'a> {
     params: &'a ReportParams,
     pub from: NaiveDate,
     pub to: NaiveDate,
+    from_time: Option<NaiveTime>,
+    to_time: Option<NaiveTime>,
     timezone: String,
     /// Condition on `requests r` for the date range and every filter.
     pub filter: String,
+    /// The same, widened to whole days when the range starts or ends at a
+    /// time. For measuring what is normal around a narrow window.
+    pub whole_days_filter: String,
     /// Days before this have only rollups.
     pub pruned_before: Option<NaiveDate>,
     pub coverage: Coverage,
@@ -488,20 +584,49 @@ impl<'a> Scope<'a> {
             },
         )?;
         let today = Utc::now().with_timezone(&settings.timezone).date_naive();
-        let from = params.from.or(parse_date(data_from)).unwrap_or(today);
-        let to = params.to.or(parse_date(data_to)).unwrap_or(today);
-        if from > to {
+        let from = params
+            .from
+            .map(|b| b.date)
+            .or(parse_date(data_from))
+            .unwrap_or(today);
+        let to = params
+            .to
+            .map(|b| b.date)
+            .or(parse_date(data_to))
+            .unwrap_or(today);
+        let from_time = params.from.and_then(|b| b.time);
+        let to_time = params.to.and_then(|b| b.time);
+
+        let start = NaiveDateTime::new(from, from_time.unwrap_or(NaiveTime::MIN));
+        let end = match to_time {
+            Some(time) => NaiveDateTime::new(to, time),
+            None => NaiveDateTime::new(to.succ_opt().unwrap_or(to), NaiveTime::MIN),
+        };
+        if start >= end {
+            let show = |date: NaiveDate, time: Option<NaiveTime>| Bound { date, time }.to_string();
             return Err(Error::invalid(format!(
-                "--from ({from}) is after --to ({to})"
+                "--from ({}) is not before --to ({})",
+                show(from, from_time),
+                show(to, to_time)
             )));
         }
 
-        let next = to.succ_opt().unwrap_or(to);
+        let stamp = |t: NaiveDateTime| t.format("%Y-%m-%d %H:%M:%S").to_string();
         let mut conditions = vec![format!(
-            "r.ts_local >= TIMESTAMP '{from} 00:00:00' AND r.ts_local < TIMESTAMP '{next} 00:00:00'"
+            "r.ts_local >= TIMESTAMP '{}' AND r.ts_local < TIMESTAMP '{}'",
+            stamp(start),
+            stamp(end)
         )];
         let range = conditions[0].clone();
         filter_conditions(&params.filters, &mut conditions)?;
+        let mut whole_days = conditions.clone();
+        whole_days[0] = format!(
+            "r.ts_local >= TIMESTAMP '{from} 00:00:00' AND r.ts_local < TIMESTAMP '{}'",
+            stamp(NaiveDateTime::new(
+                to.succ_opt().unwrap_or(to),
+                NaiveTime::MIN
+            ))
+        );
 
         let (raw_from, raw_to) = conn.query_row(
             &format!(
@@ -534,8 +659,11 @@ impl<'a> Scope<'a> {
             params,
             from,
             to,
+            from_time,
+            to_time,
             timezone: settings.timezone.name().to_owned(),
             filter: conditions.join(" AND "),
+            whole_days_filter: whole_days.join(" AND "),
             pruned_before,
             coverage: Coverage {
                 raw_from: parse_date(raw_from),
@@ -557,6 +685,12 @@ impl<'a> Scope<'a> {
 
     pub fn conn(&self) -> &Connection {
         &self.store.conn
+    }
+
+    /// The range starts or ends part-way through a day, so daily rollups
+    /// cannot answer for it.
+    pub fn partial_days(&self) -> bool {
+        self.from_time.is_some() || self.to_time.is_some()
     }
 
     /// For reports that can only read raw rows: say so when part of the range
@@ -613,6 +747,8 @@ impl<'a> Scope<'a> {
             site: self.store.slug().to_owned(),
             from: self.from,
             to: self.to,
+            from_time: self.from_time.map(clock),
+            to_time: self.to_time.map(clock),
             timezone: self.timezone,
             generated_at: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
             schema_version: ENVELOPE_VERSION,

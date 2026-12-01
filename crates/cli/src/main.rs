@@ -12,7 +12,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use logloupe_core::bots::{Registry, ranges as bot_ranges};
 use logloupe_core::ingest::{self, FileReport, FileStatus, IngestOptions};
 use logloupe_core::remote::{self, FetchOptions, FileState, Phase, Remote, Ssh};
-use logloupe_core::report::{self, Filters, Granularity, ReportParams, ReportResult, Table};
+use logloupe_core::report::{self, Bound, Filters, Granularity, ReportParams, ReportResult, Table};
 use logloupe_core::store::{DataDir, Mode, OpenOptions, SettingsPatch, SiteSettings, Store};
 use logloupe_core::{Error, Result, maintain};
 use serde_json::{Value as Json, json};
@@ -269,12 +269,14 @@ enum GranularityArg {
 
 #[derive(Args)]
 struct FilterArgs {
-    /// First day, in the site's time zone (default: earliest data)
-    #[arg(long, value_name = "DATE")]
-    from: Option<NaiveDate>,
-    /// Last day, inclusive (default: latest data)
-    #[arg(long, value_name = "DATE")]
-    to: Option<NaiveDate>,
+    /// Start, in the site's time zone: a day, or a day and time such as
+    /// 2026-11-30T14:00 (default: earliest data)
+    #[arg(long, value_name = "DATE[THH:MM]")]
+    from: Option<Bound>,
+    /// End: a day takes in the whole day; a day and time stops just before
+    /// that time (default: latest data)
+    #[arg(long, value_name = "DATE[THH:MM]")]
+    to: Option<Bound>,
     /// Status class: 2, 3, 4 or 5
     #[arg(long, value_name = "CLASS")]
     status: Option<u8>,
@@ -1045,9 +1047,16 @@ fn cell_text(value: &Json) -> String {
 }
 
 fn print_report(app: &App, result: &ReportResult) {
+    let at = |time: &Option<String>| time.as_ref().map(|t| format!(" {t}")).unwrap_or_default();
     println!(
-        "{} for {}, {} to {} ({})",
-        result.report, result.site, result.from, result.to, result.timezone
+        "{} for {}, {}{} to {}{} ({})",
+        result.report,
+        result.site,
+        result.from,
+        at(&result.from_time),
+        result.to,
+        at(&result.to_time),
+        result.timezone
     );
     for table in &result.tables {
         println!("\n{}", table.name);
@@ -1124,7 +1133,7 @@ fn list_reports(app: &App) -> Result<()> {
         .collect();
     print_table(&["report", "tables", "description"], &rows);
     println!(
-        "\nEvery report takes: --from DATE --to DATE --status CLASS --status-code CODE --path-prefix PREFIX --ip IP \
+        "\nEvery report takes: --from DATE[THH:MM] --to DATE[THH:MM] --status CLASS --status-code CODE --path-prefix PREFIX --ip IP \
          --source TYPE --country ISO --asn N --bot NAME --verified STATE --referrer TEXT --user-agent TEXT --table NAME --sort COLUMN --desc --limit N \
          --offset N --format json|table|csv"
     );

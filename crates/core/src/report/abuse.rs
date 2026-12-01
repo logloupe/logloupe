@@ -525,12 +525,27 @@ pub fn bursts(store: &Store, params: &ReportParams) -> Result<ReportResult> {
            FROM requests r WHERE {filter} GROUP BY r.ip, date_trunc('minute', r.ts);"
     ))?;
 
-    // "Normal" is the site's median requests per minute over the range.
-    let median: f64 = conn.query_row(
-        "SELECT coalesce(median(c), 0) FROM (SELECT sum(c) AS c FROM loga_ip_minutes GROUP BY m)",
-        [],
-        |row| row.get(0),
-    )?;
+    // "Normal" is the site's median requests per minute over the range. A
+    // range that starts or ends at a time is often the incident itself, so
+    // normal is then measured over the whole days around it.
+    let median: f64 = if scope.partial_days() {
+        conn.query_row(
+            &format!(
+                "SELECT coalesce(median(c), 0) FROM (
+                   SELECT count(*) AS c FROM requests r WHERE {}
+                   GROUP BY date_trunc('minute', r.ts))",
+                scope.whole_days_filter
+            ),
+            [],
+            |row| row.get(0),
+        )?
+    } else {
+        conn.query_row(
+            "SELECT coalesce(median(c), 0) FROM (SELECT sum(c) AS c FROM loga_ip_minutes GROUP BY m)",
+            [],
+            |row| row.get(0),
+        )?
+    };
     // One address doing half the site's normal traffic is a burst; a network
     // needs the whole of it, a provider twice it, the site itself three times.
     // The floors stop quiet sites flagging a visitor loading one page.
@@ -605,8 +620,13 @@ pub fn bursts(store: &Store, params: &ReportParams) -> Result<ReportResult> {
            FROM r JOIN (SELECT * FROM loga_incident_minutes WHERE level = 'site') i ON r.m = i.m;"
     ))?;
 
+    let over = if scope.partial_days() {
+        "over the whole days around the range"
+    } else {
+        "over the range"
+    };
     scope.notes.push(format!(
-        "Normal for this site over the range is {median:.0} requests a minute. A minute counts as a burst at \
+        "Normal for this site {over} is {median:.0} requests a minute. A minute counts as a burst at \
          {ip_rate} or more from one address, {network_rate} from one network (at least two addresses), \
          {asn_rate} from one provider (at least two networks), or {site_rate} across the whole site. \
          Bursts less than {INCIDENT_GAP_MINUTES} minutes apart are one incident."

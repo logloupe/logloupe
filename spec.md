@@ -200,7 +200,11 @@ Required operations (app and CLI):
 
 ### 3.4 Time zone
 
-Each site has an IANA time zone (`--timezone Europe/London`; default `UTC`). Timestamps are always stored in UTC. The site's time zone decides what a "day" and an "hour" are everywhere the user sees them: rollup days, per-day and per-hour report buckets, and the meaning of `--from` / `--to` dates. Every report envelope states the time zone used.
+Each site has an IANA time zone (`--timezone Europe/London`; default `UTC`). Timestamps are always stored in UTC. The site's time zone decides what a "day" and an "hour" are everywhere the user sees them: rollup days, per-day and per-hour report buckets, and the meaning of `--from` / `--to`. Every report envelope states the time zone used.
+
+The site's time zone is the clock the user reads reports in, not necessarily the server's: every log line carries its own UTC offset, so a server writing New York time can be read in London time by setting the site to `Europe/London`.
+
+A report's range is a day or a day and a time at each end (`2026-11-30`, `2026-11-30T14:00`), in the site's time zone. A start with no time begins at midnight. An end with no time takes in that whole day; an end with a time stops just before it, so `--from 2026-11-30T14:00 --to 2026-11-30T15:00` is one hour, matching the hourly buckets. A range that starts or ends part-way through a day is answered from raw rows only, since rollups are per day (3.5). The envelope gives `from` and `to` as days, plus `from_time` and `to_time` (`HH:MM`, or `null` for a whole day).
 
 Changing a site's time zone rebuilds its rollups from raw rows. Days whose raw rows have been pruned cannot be rebuilt and keep their old boundaries; warn before the change and say which days are affected.
 
@@ -404,7 +408,7 @@ Reports:
 
 ### 6.3 Abuse and denial of service
 
-1. Bursts: requests per minute per IP, per /24 (IPv4) or /48 (IPv6), and per ASN. Flag windows above `max(absolute_floor, k × site median per-minute rate)`; both values configurable, with sensible defaults. Merge adjacent flagged minutes into incidents with start, end, peak rate, request count, top paths, and status mix.
+1. Bursts: requests per minute per IP, per /24 (IPv4) or /48 (IPv6), and per ASN. Flag windows above `max(absolute_floor, k × site median per-minute rate)`; both values configurable, with sensible defaults. Merge adjacent flagged minutes into incidents with start, end, peak rate, request count, top paths, and status mix. When the range starts or ends at a time (3.4), the median is taken over the whole days around it, because a narrow window is often the incident itself and would otherwise raise its own threshold.
 2. Distributed patterns: one UA string or one target path receiving unusual volume from many IPs in a short window.
 3. Expensive targets: hit rate on configurable costly endpoints (`/wp-login.php`, `/xmlrpc.php`, `/wp-admin/admin-ajax.php`, search URLs, cart/checkout).
 4. Scanners: IPs with a high share of 4xx responses or requests for well-known probe paths (`.env`, `.git/`, `wp-config`, `phpmyadmin`…).
@@ -464,7 +468,7 @@ logloupe site add <slug> --host example.com [--host www.example.com] [--timezone
 logloupe site list | show <slug> | set <slug> [same options as add] | remove <slug>
 logloupe site timezones [search]       # the names --timezone accepts
 logloupe ingest <slug> <files or globs...> [--format auto|combined|<name>] [--force] [--overlap error|skip|allow]
-logloupe report <slug> <report-name> [--from DATE] [--to DATE] [filters...] [--table NAME] [--sort COLUMN [--desc]]
+logloupe report <slug> <report-name> [--from DATE[THH:MM]] [--to DATE[THH:MM]] [filters...] [--table NAME] [--sort COLUMN [--desc]]
                      [--limit N] [--offset N] [--format json|table|csv]
 logloupe reports                       # list available report names, their tables and their parameters
 logloupe urls <slug> sitemap [URL] | import <file> | clear
@@ -492,6 +496,8 @@ Exit codes: 0 success, 1 failure, 2 usage error, 75 site locked by another proce
   "site": "example",
   "from": "2026-11-14",
   "to": "2026-11-14",
+  "from_time": null,
+  "to_time": null,
   "timezone": "Europe/London",
   "generated_at": "2026-11-15T16:40:00Z",
   "schema_version": 1,

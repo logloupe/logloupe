@@ -55,11 +55,13 @@ pub fn overview(store: &Store, params: &ReportParams) -> Result<ReportResult> {
         "SELECT {RAW_AGGREGATES} FROM requests r LEFT JOIN user_agents u USING (ua_id) WHERE {filter}"
     );
 
-    // Pruned days can be answered from `daily_totals`, but only per day and
-    // without filters: the rollup has neither hours nor the filtered columns.
+    // Pruned days can be answered from `daily_totals`, but only per day,
+    // whole days and without filters: the rollup has neither hours nor the
+    // filtered columns.
     let rollup = match scope.pruned_before {
         Some(cutoff) if scope.coverage.rollup_days > 0 => {
-            if granularity == Granularity::Day && params.filters.is_empty() {
+            if granularity == Granularity::Day && params.filters.is_empty() && !scope.partial_days()
+            {
                 Some(format!(
                     "SELECT day AS bucket, requests, pages, bytes, unique_ips, human, bot, s2xx, s3xx, s4xx, s5xx
                      FROM daily_totals

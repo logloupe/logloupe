@@ -126,6 +126,8 @@ function report(name: string, table?: string | null): ReportResult {
     site: 'example',
     from: '2026-11-01',
     to: '2026-11-14',
+    from_time: null,
+    to_time: null,
     timezone: 'Europe/London',
     generated_at: new Date().toISOString(),
     schema_version: 1,

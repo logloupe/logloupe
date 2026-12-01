@@ -32,6 +32,15 @@ const granularity = computed<'day' | 'hour'>(() =>
 )
 let run = 0
 
+/** The range the report covers, with times where it starts or ends part-way through a day. */
+const rangeText = computed(() => {
+  const r = result.value
+  if (!r) return ''
+  const from = r.from_time ? `${r.from} ${r.from_time}` : r.from
+  const to = r.to_time ? `${r.to} ${r.to_time}` : r.to
+  return `${from} to ${to}`
+})
+
 const isOverview = computed(() => props.report === 'overview')
 // Reports with a time series load it whole, so the chart is not one page of it.
 const hasSeries = computed(() => ['overview', 'bots', 'status-codes', 'crawl', 'googlebot'].includes(props.report))
@@ -182,7 +191,7 @@ watch(() => [props.report, state.slug, state.revision, granularity.value], load,
         <h1 class="text-xl font-semibold text-highlighted">{{ title }}</h1>
         <p class="mt-0.5 text-sm text-muted">{{ description }}</p>
         <p v-if="result" class="mt-1 text-xs text-muted">
-          {{ result.from }} to {{ result.to }} · times in {{ result.timezone }}
+          {{ rangeText }} · times in {{ result.timezone }}
           <template v-if="result.coverage.rollup_days > 0">
             · {{ result.coverage.rollup_days }} day(s) from rollups
           </template>

@@ -80,7 +80,20 @@ const verifiedModel = computed({
   },
 })
 
-watch(() => [state.from, state.to], refreshReports)
+// A time only means something on a chosen day, so clearing the day clears it.
+watch(
+  () => state.from,
+  (day) => {
+    if (!day) state.fromTime = ''
+  },
+)
+watch(
+  () => state.to,
+  (day) => {
+    if (!day) state.toTime = ''
+  },
+)
+watch(() => [state.from, state.to, state.fromTime, state.toTime], refreshReports)
 
 const hiddenCount = computed(() => activeFilters.value.filter((f) => f.key !== 'from' && f.key !== 'to').length)
 </script>
@@ -89,10 +102,32 @@ const hiddenCount = computed(() => activeFilters.value.filter((f) => f.key !== '
   <header class="border-b border-default bg-default">
     <div class="flex flex-wrap items-end gap-3 px-6 py-3">
       <UFormField label="From" size="sm">
-        <UInput v-model="state.from" type="date" size="sm" />
+        <div class="flex gap-1.5">
+          <UInput v-model="state.from" type="date" size="sm" />
+          <UInput
+            v-model="state.fromTime"
+            type="time"
+            size="sm"
+            class="w-28"
+            aria-label="From time"
+            :disabled="!state.from"
+            :title="state.from ? 'Start at this time. Leave empty for midnight.' : 'Choose a day first'"
+          />
+        </div>
       </UFormField>
       <UFormField label="To" size="sm">
-        <UInput v-model="state.to" type="date" size="sm" />
+        <div class="flex gap-1.5">
+          <UInput v-model="state.to" type="date" size="sm" />
+          <UInput
+            v-model="state.toTime"
+            type="time"
+            size="sm"
+            class="w-28"
+            aria-label="To time"
+            :disabled="!state.to"
+            :title="state.to ? 'Stop just before this time. Leave empty for the whole day.' : 'Choose a day first'"
+          />
+        </div>
       </UFormField>
       <UButton
         icon="i-lucide-sliders-horizontal"

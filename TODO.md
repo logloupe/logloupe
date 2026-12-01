@@ -2,7 +2,7 @@
 
 The single list of what is done and what is left. Update it in the same commit as the work: tick the item, move it if priorities change, and add anything new that comes up. The design behind each item is in [spec.md](spec.md); section numbers below refer to it.
 
-Last updated: 2026-11-22. The history was rewritten on 2026-11-16, so commit hashes quoted anywhere before then no longer exist.
+Last updated: 2026-12-01. The history was rewritten on 2026-11-16, so commit hashes quoted anywhere before then no longer exist.
 
 ## Where things stand
 
@@ -10,7 +10,7 @@ Last updated: 2026-11-22. The history was rewritten on 2026-11-16, so commit has
 - The owner uses the installed app on real client logs.
 - The repository is `logloupe/logloupe` on GitHub, **public** since 2026-11-17. **Release 0.3.0 was published on 2026-11-21** and is the only release. Earlier that day the owner had all the previous ones deleted (0.1.0 published, 0.2.0 and 0.3.0 drafts) with their tags, to start fresh; `v0.3.0` was tagged again and rebuilt. Later `v*` tags build a draft; the owner installs it and publishes it by hand. Release notes and the README must not say anything about signing applications or their outcome: only that the installer is not signed. The website at logloupe.com is built in a separate session; its brief was told about 0.3.0 the same day.
 - The project lives in `C:\log-analyser`. It was moved off the USB drive `D:` on 2026-11-17 after that drive kept disconnecting; the old copy on `D:` is stale.
-- 107 tests, all passing. `cargo clippy` is clean with warnings as errors.
+- 109 tests, all passing. `cargo clippy` is clean with warnings as errors.
 
 ## Next up, in order
 
@@ -43,6 +43,7 @@ Things built and tested in the engine or from the command line, but not exercise
 - [ ] **`logloupe mcp` with an assistant.** Tested on 2026-11-18 through its own tests, by piping a whole session into the built program on generated data (its block list matched the command line's), and with the MCP Inspector's command-line client, which connected, listed the tools with and without `--allow-fetch`, ran a report and got the "no server set up" refusal from `fetch_logs`. Never connected to an assistant (Claude Code, Claude Desktop or another), so unseen: how one copes with the size of a report, running it through `ssh`, and what a client does when a site is locked. That run also showed that a client may not pass `LOGLOUPE_DATA_DIR` on, so the README says to use `--data-dir`. On 2026-11-21 the owner used it with an assistant, alongside a Screaming Frog crawl, to put a set of internal redirects in priority order, and said it went well. Not recorded: which assistant, whether it was set up from the Settings card, and anything that got in the way.
 - [ ] **The Settings card's instructions, followed by a person.** On 2026-11-18 the card was opened in the real app on generated data and its text read back, and the MCP Inspector connected to `logloupe-app mcp` (tools listed, a report run while the window was open). Nobody has pasted the text into Claude Desktop or run the `claude mcp add` line, and the wording about where Claude Desktop keeps its settings file ("Settings, Developer, Edit Config") was written from memory. The owner will try it from the next release build; the path shown will then be the installed one.
 - [ ] **`fetch_logs` against a real server.** Only tested with a stand-in server in the engine's tests. Not seen: a real fetch started by an assistant, how long a client waits before giving up on one, and whether clients ask before running a tool marked as not read-only.
+- [ ] **Time of day in the date range** (2026-12-01). Tested in the engine and run from the command line on generated data (a 14:00 to 15:30 window, the reversed-range error, the Bursts note). The owner tried it the same day in a locally built installer on a real site, with a 09:00 to 19:00 window on the Overview, and was happy with it after the chart changes (hourly points read as "18:00 to 19:00" in the legend, axis on the 24-hour clock). Not seen: the time boxes in dark mode or in a narrow window, the Bursts report with a window in the app, a daily chart's axis on a short range.
 - [ ] Column sorting and the time zone picker (2026-11-18) were driven in the real app on generated data: the three-click cycle on the All bots table, and searching for, choosing and saving a zone when editing a site. Not looked at: sorting on other screens, sorting then paging or exporting by hand, the picker in the "Add site" form, dark mode.
 
 - [ ] **Browsers from hosting networks** (2026-11-22). Tested on a fixture, and run once from the command line on one real site (956,000 rows, about 6 seconds for the whole Undeclared report): the busiest networks were the expected clouds and VPN hosts, and the top addresses included two sending 95 different browser user agents each. That run found a broadband provider caught by the "*host" rule, now excluded; there will be more like it. The rules were checked against the installed DB-IP network database with the `hosting_check` example, by reading the 150 largest networks on each side, not all 83,000. Not looked at: the two new tables in the app, a MaxMind database (its owner names differ from DB-IP's), and whether 20 pages is the right floor.
@@ -67,6 +68,7 @@ Things built and tested in the engine or from the command line, but not exercise
 - [ ] MCP: `fetch_logs` reports no progress and cannot be cancelled; `list_sites` does not say which sites have a server set up, so an assistant finds out by trying.
 - [ ] The time zone picker opens at the top of its list, not at the zone currently chosen.
 - [ ] No threshold control for Bursts in the app (`--threshold` exists in the CLI).
+- [ ] A time window of a few hours still charts per hour, so it shows only two or three bars; per-minute buckets for short ranges would help. Clicking a bar on an hourly chart to narrow every report to that hour would also be a quick way to set a window.
 - [ ] Block lists by provider (ASN) are not possible: there is no offline list of an ASN's prefixes.
 - [ ] Bots with neither a published list nor a documented reverse DNS domain stay unverifiable (DuckDuckGo, You.com, Exa, most SEO tools). DuckDuckGo's list did not respond when tried; Amazon's page is HTML, not JSON.
 - [ ] Meta's ranges come over plain whois, which is unauthenticated (documented in the README).
@@ -109,6 +111,7 @@ Things built and tested in the engine or from the command line, but not exercise
 - [x] Shared filters: dates, status class and exact code, path prefix, IP, source, country, ASN, bot, verified state (in the app's filter bar too, as "Bot address"), referrer, user agent
 - [x] JSON envelope with named tables, paging, totals, coverage and notes (7.2)
 - [x] Sorting by any column, done by the engine before paging (`sort` and `descending` in the report parameters; `--sort COLUMN [--desc]`)
+- [x] Ranges that start or end at a time of day (3.4): `--from 2026-11-30T14:00 --to 2026-11-30T15:30` in the CLI, the same strings in the MCP tools, and optional time boxes next to the From and To days in the app's filter bar. An end time is left out of the range. Rollups are not used for part-days, and Bursts measures normal over the whole days around a narrow window. The envelope gains `from_time` and `to_time`. The chart's legend gives an hourly point as the hour it covers, and its axis uses the 24-hour clock. Not in a release yet
 
 ### Command line
 

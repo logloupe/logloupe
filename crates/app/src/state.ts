@@ -12,6 +12,10 @@ export const state = reactive({
   slug: localStorage.getItem('logloupe.site') ?? '',
   from: '',
   to: '',
+  /** HH:MM on the From day, or empty for midnight. Only used with a From day. */
+  fromTime: '',
+  /** HH:MM on the To day, or empty for the whole day. Only used with a To day. */
+  toTime: '',
   bot: '',
   /** verified, fake or unverifiable. */
   verified: '',
@@ -55,6 +59,8 @@ export function refreshReports(): void {
 export function clearFilters(): void {
   state.from = ''
   state.to = ''
+  state.fromTime = ''
+  state.toTime = ''
   state.bot = ''
   state.verified = ''
   state.statusClass = ''
@@ -88,6 +94,12 @@ export const hasFilters = computed(
     ),
 )
 
+/** A day, or a day and time, as the engine reads it. A time without a day is ignored. */
+function bound(day: string, time: string): string | null {
+  if (!day) return null
+  return time ? `${day}T${time}` : day
+}
+
 /** The date range and filters as report parameters. */
 export function reportParams(extra: Partial<ReportParams> = {}): ReportParams {
   const filters: Filters = {}
@@ -103,8 +115,8 @@ export function reportParams(extra: Partial<ReportParams> = {}): ReportParams {
   if (state.country) filters.country = state.country
   if (state.asn) filters.asn = Number(state.asn)
   return {
-    from: state.from || null,
-    to: state.to || null,
+    from: bound(state.from, state.fromTime),
+    to: bound(state.to, state.toTime),
     filters,
     limit: 50,
     offset: 0,
@@ -171,8 +183,8 @@ function describeText(noun: string, value: string): string {
 /** Everything currently narrowing the reports, in plain words. */
 export const activeFilters = computed<ActiveFilter[]>(() => {
   const list: ActiveFilter[] = []
-  if (state.from) list.push({ key: 'from', label: `From ${state.from}` })
-  if (state.to) list.push({ key: 'to', label: `To ${state.to}` })
+  if (state.from) list.push({ key: 'from', label: `From ${state.from}${state.fromTime ? ` ${state.fromTime}` : ''}` })
+  if (state.to) list.push({ key: 'to', label: state.toTime ? `Until ${state.to} ${state.toTime}` : `To ${state.to}` })
   if (state.statusClass) list.push({ key: 'statusClass', label: `Status ${state.statusClass}xx` })
   if (state.statusCode) list.push({ key: 'statusCode', label: `Status is ${state.statusCode}` })
   if (state.source) list.push({ key: 'source', label: `Source is ${state.source}` })
@@ -189,6 +201,8 @@ export const activeFilters = computed<ActiveFilter[]>(() => {
 
 export function removeFilter(key: FilterKey): void {
   state[key] = ''
+  if (key === 'from') state.fromTime = ''
+  if (key === 'to') state.toTime = ''
   // Date changes reload the reports through the filter bar's own watcher.
   if (key !== 'from' && key !== 'to') state.revision++
 }

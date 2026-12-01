@@ -92,6 +92,10 @@ export interface ReportResult {
   site: string
   from: string
   to: string
+  /** HH:MM when the range starts at a time rather than at midnight. */
+  from_time: string | null
+  /** HH:MM when the range stops just before a time on `to`. */
+  to_time: string | null
   timezone: string
   generated_at: string
   schema_version: number
@@ -115,7 +119,9 @@ export interface Filters {
 }
 
 export interface ReportParams {
+  /** A day, YYYY-MM-DD, or a day and time, YYYY-MM-DDTHH:MM. */
   from?: string | null
+  /** A day takes in the whole day; a day and time stops just before it. */
   to?: string | null
   filters?: Filters
   granularity?: 'hour' | 'day' | null

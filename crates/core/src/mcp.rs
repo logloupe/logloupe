@@ -12,7 +12,6 @@
 //! request chose; the server's instructions tell the client to treat it as
 //! data.
 
-use chrono::NaiveDate;
 use serde::Deserialize;
 use serde_json::{Map, Value as Json, json};
 
@@ -24,7 +23,7 @@ use crate::error::{Error, Result};
 use crate::ingest::IngestOptions;
 use crate::maintain;
 use crate::remote::{self, FetchOptions, Transport};
-use crate::report::{self, Filters, Granularity, ReportParams, blocklist};
+use crate::report::{self, Bound, Filters, Granularity, ReportParams, blocklist};
 use crate::store::{DataDir, Mode, OpenOptions, Store};
 
 /// Protocol revisions this server speaks, newest first.
@@ -335,8 +334,8 @@ fn list_reports() -> String {
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct Scope {
-    from: Option<NaiveDate>,
-    to: Option<NaiveDate>,
+    from: Option<Bound>,
+    to: Option<Bound>,
     status_class: Option<u8>,
     status: Option<u16>,
     path_prefix: Option<String>,
@@ -451,8 +450,10 @@ fn scope_properties(extra: Json) -> Json {
     let whole = |description: &str| json!({ "type": "integer", "description": description });
     let mut properties = json!({
         "site": text("Site name, from list_sites."),
-        "from": text("First day, YYYY-MM-DD, in the site's time zone. Default: the earliest data."),
-        "to": text("Last day, inclusive, YYYY-MM-DD. Default: the latest data."),
+        "from": text("Start, in the site's time zone: a day, YYYY-MM-DD, or a day and time, YYYY-MM-DDTHH:MM. \
+                      Default: the earliest data."),
+        "to": text("End, in the site's time zone: a day, YYYY-MM-DD, takes in that whole day; a day and time, \
+                    YYYY-MM-DDTHH:MM, stops just before that time. Default: the latest data."),
         "status_class": whole("Status class: 2, 3, 4 or 5 (4 means every 4xx)."),
         "status": whole("One exact response code, for example 504."),
         "path_prefix": text("Only paths starting with this, for example /blog/."),

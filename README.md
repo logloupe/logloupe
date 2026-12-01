@@ -25,8 +25,12 @@ logloupe ingest example /var/log/nginx/access.log*
 logloupe reports
 logloupe report example sources
 logloupe report example overview --from 2026-11-01 --to 2026-11-14 --format json
+logloupe report example bursts --from 2026-11-14T14:00 --to 2026-11-14T15:30
 logloupe db stats
 ```
+
+- `--from` and `--to` take a day or a day and a time, in the site's time zone. A day alone covers the whole day; an end time is left out, so `14:00` to `15:00` is one hour. In the app, the time boxes next to the From and To days do the same.
+- The site's time zone is the clock reports are shown in, not necessarily the server's. Each log line records its own offset, so a server on New York time can be read in London time by setting the site to `Europe/London`.
 
 - Data lives in the per-user data directory, or wherever `--data-dir` / `LOGLOUPE_DATA_DIR` points. Each site is one DuckDB file under `sites/`.
 - `report --format json` writes exactly one JSON document to stdout (the envelope in spec 7.2). Other commands take `--json`.
