@@ -7,6 +7,7 @@ A web server access log analyser: a Rust engine (`crates/core`) with a command-l
 - **[TODO.md](TODO.md)**: what is done, what is next, what is waiting on the owner, and what has not been verified. Read it before starting work. **Update it in the same commit as the work**: tick what you finished and add anything new.
 - **[spec.md](spec.md)**: the design. Section numbers in TODO.md refer to it. Change the spec when a decision changes.
 - **[README.md](README.md)**: how to build and use it, security notes, measured performance.
+- **[docs/](docs/README.md)**: the user documentation, one page per screen or task, which the website renders. **Change the page in the same commit as the feature it describes.** `docs/README.md` has the rules and the front matter the website relies on.
 
 ## Rules that are easy to get wrong
 
@@ -30,7 +31,7 @@ A web server access log analyser: a Rust engine (`crates/core`) with a command-l
 
 ## The website
 
-logloupe.com is built in a separate session in `C:\laragon\www\logloupe`. It works from `PRODUCT-BRIEF.md` in that folder. When something the site describes changes (a feature, an output format it imitates, release status), update the brief and tell that session. If that session is not running, the brief is how it finds out. The repository is public; check TODO.md for whether a release has been published before telling the site it can offer a download.
+logloupe.com is built in a separate session in `C:\laragon\www\logloupe`. It works from `PRODUCT-BRIEF.md` in that folder, and its docs section is rendered from this repository's `docs/` folder. When something the site describes changes (a feature, an output format it imitates, release status), update the brief and tell that session. If that session is not running, the brief is how it finds out. The repository is public; check TODO.md for whether a release has been published before telling the site it can offer a download.
 
 ## Releases
 
