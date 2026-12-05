@@ -144,7 +144,7 @@ logloupe report example top-ips --table by_asn
 logloupe report example undeclared --table hosting_networks
 ```
 
-With network data in place, the `undeclared` report also lists requests that carry a browser user agent but come from hosting networks (data centres, clouds, VPS and VPN providers), which is where scrapers posing as browsers usually run. `hosting_networks` has one row per network; `hosting_ips` has the addresses that asked for 20 pages or more. Some of these are real people on a VPN, so they are leads to look into, not proof. Not in a release yet; build from source to use it.
+With network data in place, the `undeclared` report also lists requests that carry a browser user agent but come from hosting networks (data centres, clouds, VPS and VPN providers), which is where scrapers posing as browsers usually run. `hosting_networks` has one row per network; `hosting_ips` has the addresses that asked for 20 pages or more. Some of these are real people on a VPN, so they are leads to look into, not proof.
 
 There is no free list of which networks are hosting ones, so this is decided by rules over the network's AS number and owner's name, in `crates/core/data/hosting.toml`; a copy at `<data-dir>/hosting.toml` overrides it, and the rules apply the next time a report runs. Content delivery networks, company web gateways and anything that looks like a telecoms or university network are left out. To see what the rules make of every network in the installed database, run `cargo run --release -p logloupe-core --example hosting_check` (add `--find <text>` to look up an owner by name).
 
