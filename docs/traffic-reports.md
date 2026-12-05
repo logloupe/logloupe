@@ -24,6 +24,8 @@ Requests, pages, bytes, unique IP addresses, the human and bot split, and status
 
 Start here: a spike in requests with no matching rise in pages is bots or an attack, not visitors.
 
+![The Overview report with its chart and daily figures](images/overview.png)
+
 ## Sources
 
 Where page views came from, in three tables:
@@ -33,6 +35,8 @@ Where page views came from, in three tables:
 - **By referrer URL:** the full referring address.
 
 The referrer tables leave out the site's own pages.
+
+![The Sources report: page views by source type, then by referrer host](images/sources.png)
 
 ## Campaigns
 
@@ -53,5 +57,7 @@ Country and network need the lookup databases from [Settings](settings.md). Requ
 Visits that arrived from an AI assistant, such as ChatGPT, Perplexity, Claude, Gemini or Copilot: by assistant, and by assistant and landing page.
 
 Only visits that arrive with an assistant's referrer or `utm_source` tag are counted. An assistant that sends neither shows up as direct traffic.
+
+![The AI referrals report: page views by assistant, and by assistant and landing page](images/ai-referrals.png)
 
 This report is about people following a link an assistant gave them. Crawling by AI companies is in the [AI crawlers report](bot-reports.md).

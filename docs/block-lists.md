@@ -22,6 +22,8 @@ Tables with addresses or networks have a tick box on each row: for example the B
 
 Only addresses and networks can be ticked. A provider or "the whole site" cannot be blocked from here.
 
+![Five addresses ticked in the Fake bots report, with the block list shown as nginx deny lines and a Copy button](images/block-list.png)
+
 ## What is always left out
 
 - **Verified bots.** An address or network with verified bot traffic in the site's data is never included, so a list cannot block a real search engine by accident.

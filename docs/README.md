@@ -6,7 +6,8 @@ The user documentation, one page per file. It is written here, next to the code,
 
 - **Change the page when the feature changes**, in the same commit, as with `TODO.md`. A page that describes something not yet in a published release says so in a line starting "New in" with the version.
 - **Describe what is on the screen.** Use the labels the app uses, in the same words and capitals ("Fetch new files", "Bot address"), so a reader can find them.
-- **Never use client data.** Examples use `example.com`, invented paths, and the documentation address ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24, 2001:db8::/32). Screenshots come from generated data (`tools/screenshots.mjs`), never from a real site.
+- **Never use client data.** Examples use `example.com`, invented paths, and the documentation address ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24, 2001:db8::/32).
+- **Screenshots come from generated data**, never from a real site. `tools/docs-screenshots.mjs` takes every picture in `docs/images/` from the real app; its first lines say how the demo site is made. Run it again when a screen changes, and check that no picture shows a folder on your own computer.
 - **Report tables and columns** can be checked against the build with `logloupe reports --json` and `logloupe report <site> <report> --format json`.
 
 ## For the website
@@ -25,7 +26,7 @@ order: 10
 - `section` groups pages in the navigation, in the order Start, Reports, Managing a site, Reference. `order` sorts pages inside a section, lowest first.
 - The file name without `.md` is the page's address: `docs/known-urls.md` is `/docs/known-urls/`.
 - Links between pages are written as relative Markdown links to the `.md` file (`[Known URLs](known-urls.md)`), so they also work on GitHub. Rewrite them to site addresses when rendering.
-- No page has screenshots yet. When they are added they will be in `docs/images/` and referenced relatively. (`docs/overview.png` is the picture the repository's README shows, not part of a page.)
+- Screenshots are in `docs/images/`, referenced relatively (`![alt text](images/overview.png)`), each with alt text that says what the picture shows. They are 1980 pixels wide (a 1320-pixel window at 1.5 times), so scale them to the column. (`docs/overview.png`, outside that folder, is the picture the repository's README shows, not part of a page.)
 - This file is not a page.
 
 ## Pages

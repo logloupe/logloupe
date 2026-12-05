@@ -25,6 +25,8 @@ When the date range starts or ends at a time of day, normal is still measured ov
 
 A verified bot or the server's own address can cause an incident. Neither ever goes into a block list.
 
+![The Bursts report: incidents with their level, target, start and end, peak rate and top path](images/bursts.png)
+
 ## Status codes
 
 - **By status:** each response code with its meaning, hits, addresses and URLs.
@@ -33,11 +35,15 @@ A verified bot or the server's own address can cause an incident. Neither ever g
 
 A rise in 499, 502, 503 and 504 together is the sign of an overloaded server: 499 means the client gave up before the server answered, and the others mean the server or the application behind it could not answer in time. 444 is nginx deliberately closing the connection, usually from a blocking rule.
 
+![The Status codes report: response codes over time and per code](images/status-codes.png)
+
 ## Top IPs
 
 The busiest clients, six ways: by address, by network (/24 or /48), by provider (ASN), by country, by user agent and by path. The address and network tables include **peak per minute**: the most requests made in any single minute.
 
 To see what one address or network did in the other reports, click it, or type it into the **IP** filter.
+
+![The Top IPs report: the busiest addresses with their network, country, hits and peak requests per minute](images/top-ips.png)
 
 ## Query strings
 
@@ -49,11 +55,15 @@ Query strings grouped to show loops and scraping.
 
 A shape containing a second `?`, or the same parameter many times, is usually a crawler following a broken link round in circles.
 
+![The Query strings report: query strings grouped by shape, showing a crawler stuck in a loop](images/query-strings.png)
+
 ## Requests
 
 The individual requests behind the current date range and filters, newest first: time, address, country, network, method, path, query, status, bytes, referrer, user agent, the kind of client, and the verdict for a bot. Every report's **View requests** button opens this screen.
 
 The original log lines are not stored; these are the parsed fields.
+
+![The Requests screen: individual requests with time, address, path, status and user agent](images/requests.png)
 
 ## Referrers
 

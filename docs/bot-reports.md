@@ -17,6 +17,8 @@ Every registered bot seen in the range: its operator and kind, hits, bytes, dist
 
 Kinds are search, AI training, AI search, AI user (a fetch made because a person asked an assistant about a page), SEO tool, monitor, social and other.
 
+![The All bots report: a chart of hits per kind of bot, and each bot with its verified, fake and unverifiable requests](images/bots.png)
+
 ## Fake bots
 
 Requests that used a registered bot's user agent from an address outside that operator's published ranges.
@@ -26,6 +28,8 @@ Requests that used a registered bot's user agent from an address outside that op
 - **Paths:** what the fakes asked for.
 
 Tick addresses in the By IP table to build a [block list](block-lists.md).
+
+![The Fake bots report: which bots are impersonated, and the addresses doing it](images/fake-bots.png)
 
 ## Bot IPs
 
@@ -40,6 +44,8 @@ Crawling by AI companies, split three ways:
 - **AI user:** fetches that happen when a person asks an assistant about a page.
 
 Tables give hits, bytes and URLs per bot and per kind, and the URLs each bot fetched most.
+
+![The AI crawlers report: each AI company's crawlers by kind, with hits and verification](images/ai-crawlers.png)
 
 ## Undeclared
 

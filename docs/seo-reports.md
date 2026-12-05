@@ -29,6 +29,8 @@ A URL in these reports is the path plus the query string, shown as two columns.
 - **Chart:** hits per crawler over time.
 - **Directories:** how the crawl divides between the site's top-level directories, as hits and as a share.
 
+![The Crawl overview report: a chart of hits per search crawler, and the crawlers with their URLs, redirects and errors](images/crawl-overview.png)
+
 ## Crawled URLs
 
 - **URLs:** every URL the crawlers fetched, with hits, first and last seen, the last status, and the average size.
@@ -51,6 +53,8 @@ How much of the crawl went on things that are not pages. Each request is counted
 
 Assets are not waste in themselves: a search engine needs the style sheets and scripts to render a page.
 
+![The Crawl waste report: the share of crawling spent on errors, redirects and parameterised URLs, and the patterns behind it](images/crawl-waste.png)
+
 ## Robots and sitemaps
 
 Fetches of `/robots.txt` and of sitemap files per crawler, with the status codes they got. Google treats a robots.txt that answers with a server error as blocking the whole site, so an error here matters more than its count suggests.
@@ -58,3 +62,5 @@ Fetches of `/robots.txt` and of sitemap files per crawler, with the status codes
 ## Googlebot split
 
 Which Googlebot fetched the site: Smartphone, Desktop, Image, Video or News, told apart by user agent, as a table and a chart. Google indexes from the smartphone crawler, so it should be doing most of the crawling.
+
+![The Googlebot split report: smartphone against desktop crawling over time](images/googlebot.png)

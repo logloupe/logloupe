@@ -9,6 +9,8 @@ order: 30
 
 Logloupe can copy new logs from a server over SSH and ingest them, so you do not have to download them first. It is on the **Ingest** screen, under **Fetch from a server**. Each site has one server.
 
+![The Ingest screen with a server set up: its name and log path, and the Check server and Fetch new files buttons](images/ingest.png)
+
 ## What it needs
 
 Logloupe runs your computer's own `ssh` program, with your SSH config, keys and agent. It stores no keys or passwords and never asks for one.

@@ -28,6 +28,8 @@ Open the app. With no sites yet, it shows the **Sites** screen. Choose **Add sit
 
 The other settings can stay as they are. [Sites](sites.md) explains them.
 
+![The Sites screen with one site, showing its requests, date range, size and time zone](images/sites.png)
+
 ## 2. Ingest a log
 
 Go to **Ingest** and drop one or more access log files onto the window, or use **Choose files**. Plain and gzip files both work. Then choose **Start ingest**.
@@ -41,6 +43,8 @@ If your logs are on a server you reach over SSH, Logloupe can fetch them itself:
 ## 3. Read the reports
 
 The menu on the left groups the reports:
+
+![The Overview report: a chart of requests, bots, people and pages over a week, above the table of daily figures](images/overview.png)
 
 - **Traffic:** how much, from where, and which pages people land on. [Traffic reports](traffic-reports.md)
 - **Bots:** every known bot, the fakes, and AI crawlers. [Bot reports](bot-reports.md)

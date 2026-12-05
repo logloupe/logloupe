@@ -9,6 +9,8 @@ order: 40
 
 The **Storage** screen shows what is stored for the selected site and how to remove it. Nothing here touches your original log files.
 
+![The Storage screen: size on disk, ingested files, Delete old rows and Maintenance](images/storage.png)
+
 ## What is stored
 
 Each request is stored as its parsed fields (time, address, path, status, referrer, user agent and so on) with what Logloupe worked out about it. The original log lines are not kept.
@@ -17,7 +19,9 @@ For every day, Logloupe also keeps small daily totals, called rollups. They surv
 
 ## Ingested files
 
-Every file ingested into the site, with where it came from, its size, format, the time range it covers, and rows added, bad and skipped.
+The top of the screen gives the site's size on disk, its number of requests, the time it covers, and how many days are kept only as rollups.
+
+Below that is every file ingested into the site, with the rows it added, bad and skipped rows, the first and last request in it, and its size.
 
 The bin on a row deletes that file's rows. Use it when the wrong file was added.
 

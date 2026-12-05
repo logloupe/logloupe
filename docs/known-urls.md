@@ -21,6 +21,8 @@ Logloupe never crawls the site. It reads the sitemap and the logs.
 
 Known URLs are part of a site's settings. On the **Sites** screen, choose the pencil on a site and look under **Known URLs**.
 
+![The Known URLs panel in a site's settings: how many URLs are known, the sitemap address, Fetch sitemap, Import a list, and the switch that keeps the sitemap up to date](images/known-urls-panel.png)
+
 ### From the sitemap
 
 Leave **Sitemap address** empty and choose **Fetch sitemap**. Logloupe looks for it: the `Sitemap:` lines in the site's `robots.txt` first, then `/sitemap.xml`, `/sitemap_index.xml` and `/wp-sitemap.xml`. If it finds nothing, the box asks for the address; type it and fetch again.
@@ -62,12 +64,16 @@ On either report, **Ignore trailing slashes and letter case** switches to loose 
 
 Counts the same crawlers as the other [SEO reports](seo-reports.md): verified search engine crawlers, unless you filter.
 
+![The Uncrawled URLs report: the matching switch, and known URLs that were not fetched, with the sitemap file each is in and the address that was fetched instead](images/uncrawled.png)
+
 - **URLs:** known URLs none of them fetched in the range, with the sitemap file that lists each (**source**), the last-modified day the sitemap gives, **listed since** (the day a fetch first found it in the sitemap), and **last crawled**. Last crawled looks through every stored log, not only the range: when it is empty, no stored log shows a fetch at all. The totals give known, crawled and uncrawled.
 - **Problems:** known URLs the crawlers did fetch, exactly as listed, whose last answer was a redirect or an error. A sitemap should list only addresses that answer with the page itself, so each row is a wrong entry in the sitemap or a fault on the site.
 - **By sitemap:** known, crawled and uncrawled per sitemap file. Sitemap plugins usually write one file per type of page, so this shows which kind is being passed over.
 - **Directories:** the same per top-level directory.
 
 The **Path starts with** filter narrows the known URLs as well as the crawl.
+
+![The Problems and By sitemap tables: sitemap URLs that answered with a redirect or an error, and counts per sitemap file](images/uncrawled-problems.png)
 
 ## Orphan URLs
 
@@ -78,6 +84,8 @@ An orphan is a page that answered successfully the last time it was fetched. Ass
 
 Orphans are often old pages that are still live, pagination and archive pages, or pages that should be in the sitemap and are not.
 
+![The Orphan URLs report: pages search crawlers fetched that are not in the sitemap](images/orphan-urls.png)
+
 ## Sitemap changes
 
 Each fetch of the sitemap is compared with the one before.
@@ -86,6 +94,8 @@ Each fetch of the sitemap is compared with the one before.
 - **Fetches:** each fetch, with how many URLs it held and how many were added and removed.
 
 The first fetch is where the record starts, so changes appear from the second fetch on. **Noticed** is when the fetch ran, not when the site changed: a change is seen at the next fetch, so the record is as detailed as the fetches are frequent. The date range does not narrow this report.
+
+![The Sitemap changes report: URLs added and removed, with when each was last crawled, and the list of fetches](images/sitemap-changes.png)
 
 ## From the command line
 

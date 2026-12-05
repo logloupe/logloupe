@@ -9,6 +9,8 @@ order: 50
 
 **Settings** holds what applies to the whole app. Settings for one site, such as its time zone and sitemap, are in that site's form on the [Sites](sites.md) screen.
 
+![The Settings screen: the bot IP ranges table, Reverse DNS checks and the Default date range](images/settings.png)
+
 ## Bot IP ranges
 
 The address lists that bot operators publish, which Logloupe uses to tell real bots from fakes. The table shows each operator with its number of prefixes, when the list was last fetched, and whether it is fresh or stale.

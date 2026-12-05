@@ -25,6 +25,8 @@ With no range chosen, the app fills **From** with the last 30 days of the site's
 
 **Filters** opens a row of boxes. A filter applies to every report until you remove it, so you can narrow to one bot or one address and then move between reports.
 
+![The filter bar open, with the Bot filter set to googlebot and the "Showing only" strip beneath it](images/filters.png)
+
 | Filter | What it matches |
 | --- | --- |
 | Status | A class of response code: 2xx, 3xx, 4xx or 5xx |

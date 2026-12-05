@@ -11,9 +11,13 @@ A site is one website's logs. Each site is a single database file on your comput
 
 The **Sites** screen lists every site with its hostnames, number of requests, first and last request, size on disk, retention and time zone. The selector at the top of the left menu chooses which site the reports show.
 
+![The Sites screen](images/sites.png)
+
 ## Adding and editing
 
 **Add site** creates one. The pencil on a site opens the same form to change it.
+
+![The form for editing a site: hostnames, time zone, retention, overlapping files, the CDN switch, and the Known URLs panel](images/site-edit.png)
 
 ### Name
 

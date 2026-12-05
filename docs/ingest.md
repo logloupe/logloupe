@@ -13,6 +13,8 @@ Ingesting reads log files into a site. The **Ingest** screen adds files from thi
 
 Drop log files onto the window, or use **Choose files**, then **Start ingest**. Plain and gzip files both work, and you can add many at once.
 
+![The Ingest screen: the area to drop files on, and the Fetch from a server panel](images/ingest.png)
+
 Logloupe reads the combined log format: nginx's and Apache's default, and what cPanel provides. It detects the format from the first lines of each file. A file in another format is refused with a message rather than ingested wrongly. Custom log formats are not supported yet.
 
 ## Files you have already added
