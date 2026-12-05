@@ -43,7 +43,7 @@ struct Global {
     /// DuckDB memory limit, for example 512MB or 2GB (default 512MB)
     #[arg(long, global = true, value_name = "SIZE", value_parser = parse_memory)]
     memory_limit: Option<u64>,
-    /// Worker threads (default: cores - 1)
+    /// Worker threads (default: cores - 1, at most one per 128 MB of the memory limit)
     #[arg(long, global = true, value_name = "N")]
     threads: Option<usize>,
     /// Keep retrying for this long when another process has the site open

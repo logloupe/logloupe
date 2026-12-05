@@ -74,7 +74,7 @@ logloupe report <site> <report> [options]
 | `--no-dns` | Skip reverse DNS checks of bots, which are otherwise on |
 | `--wait-lock SECONDS` | Keep retrying for this long when another process has the site open |
 | `--memory-limit SIZE` | Memory limit for the database, such as `512MB` or `2GB`. Default 512 MB |
-| `--threads N` | Worker threads. Default: one fewer than the number of cores |
+| `--threads N` | Worker threads. Default: one fewer than the number of cores, and no more than one per 128 MB of the memory limit, so 4 at the default limit |
 | `--json` | Write one JSON document to standard output instead of text |
 | `--quiet` | No progress or notes |
 

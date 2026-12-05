@@ -85,7 +85,7 @@ A data directory (OS-appropriate via the `directories` crate; overridable with `
 
 DuckDB allows either one read-write process or several read-only processes per file, never both. So open a site read-write only while ingesting, re-enriching or pruning, and read-only for reports. While one process is writing, a report from another process cannot open the file. The default is to fail at once with a clear message, error code `site_locked` and exit code 75. `--wait-lock <seconds>` retries until the lock clears or the time runs out, so a Laravel queued job can either wait or release itself back onto the queue.
 
-Set on every connection: `memory_limit` (default 512 MB, configurable), `temp_directory` inside the data dir, and a thread count (default: cores − 1, minimum 1).
+Set on every connection: `memory_limit` (default 512 MB, configurable), `temp_directory` inside the data dir, and a thread count (default: cores − 1, but no more than one per 128 MB of the memory limit, and at least 1; so 4 at the default limit). The cap matters more than it looks: each DuckDB thread builds its own hash tables, and with too little memory per thread a grouped query spills to disk. Measured 2026-12-05 on a 16-core computer and 678,595 rows: at 512 MB, `top-ips` took 76 s with 15 threads and 2 to 3 s with 4, `status-codes` 28 s against 0.5 s, and ingest of the same 150 MB log 6.5 s against 4.1 s. A thread count given explicitly is used as given.
 
 ### 3.2 Schema (per site database)
 

@@ -249,7 +249,8 @@ pub fn validate_slug(slug: &str) -> Result<()> {
 #[derive(Debug, Clone)]
 pub struct OpenOptions {
     pub memory_limit_mb: u64,
-    /// `None` means cores − 1, minimum 1.
+    /// `None` means cores − 1, but no more than the memory limit can keep
+    /// supplied (one per 128 MB), and at least 1.
     pub threads: Option<usize>,
     /// How long to keep retrying when another process holds the file.
     pub wait_lock: Duration,
@@ -269,12 +270,24 @@ impl OpenOptions {
     fn thread_count(&self) -> usize {
         self.threads
             .unwrap_or_else(|| {
-                std::thread::available_parallelism()
+                let cores = std::thread::available_parallelism()
                     .map(|n| n.get().saturating_sub(1))
-                    .unwrap_or(1)
+                    .unwrap_or(1);
+                cores.min(threads_for_memory(self.memory_limit_mb))
             })
             .max(1)
     }
+}
+
+/// How many threads a memory limit can keep supplied. Each DuckDB thread
+/// builds its own hash tables, and DuckDB's own guidance is at least 125 MB a
+/// thread: with less, grouped queries spill to disk and take many times
+/// longer. Measured on a 16-core computer at the default 512 MB: a report
+/// that took 76 s with 15 threads took 2 s with 4, and no longer with 8.
+fn threads_for_memory(memory_limit_mb: u64) -> usize {
+    usize::try_from(memory_limit_mb.max(64) / 128)
+        .unwrap_or(usize::MAX)
+        .max(1)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -521,6 +534,23 @@ pub(crate) mod testing {
 mod tests {
     use super::testing::TempDataDir;
     use super::*;
+
+    #[test]
+    fn default_threads_are_limited_by_memory() {
+        assert_eq!(threads_for_memory(512), 4);
+        assert_eq!(threads_for_memory(2048), 16);
+        assert_eq!(threads_for_memory(64), 1);
+        assert_eq!(threads_for_memory(0), 1);
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let default = OpenOptions::default().thread_count();
+        assert!((1..=4).contains(&default) && default <= cores);
+        // A number asked for is used as given.
+        let asked = OpenOptions {
+            threads: Some(12),
+            ..OpenOptions::default()
+        };
+        assert_eq!(asked.thread_count(), 12);
+    }
 
     #[test]
     fn slugs() {
