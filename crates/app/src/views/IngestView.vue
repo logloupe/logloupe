@@ -28,6 +28,8 @@ const retry = ref<((overlap: Overlap) => void) | null>(null)
 const dragging = ref(false)
 /** The bot IP ranges are being downloaded before the run proper starts. */
 const refreshingRanges = ref(false)
+/** The site's sitemap is being fetched again before the run proper starts. */
+const refreshingSitemap = ref(false)
 /** What happened to the bot IP ranges before the last run. */
 const rangeState = ref<RangeState | null>(null)
 const rangeText: Record<RangeState, string> = {
@@ -46,7 +48,7 @@ const percent = computed(() => {
 /** What is happening now, for the progress panel. */
 const progressLabel = computed(() => {
   const p = progress.value
-  if (!p) return refreshingRanges.value ? 'Updating bot IP ranges…' : 'Starting…'
+  if (!p) return refreshingSitemap.value ? 'Refreshing the sitemap…' : refreshingRanges.value ? 'Updating bot IP ranges…' : 'Starting…'
   if (!('phase' in p)) return fileName(p.path)
   const doing = p.phase === 'download' ? 'Downloading' : 'Ingesting'
   return `File ${p.file} of ${p.files} · ${doing} ${fileName(p.path)}`
@@ -88,6 +90,7 @@ async function run(what: 'Ingest' | 'Fetch', again: (overlap: Overlap) => void, 
   notes.value = []
   progress.value = null
   refreshingRanges.value = false
+  refreshingSitemap.value = false
   rangeState.value = null
   localStorage.setItem('logloupe.offline', String(offline.value))
   try {
@@ -150,6 +153,7 @@ onMounted(async () => {
   unlisten.push(await listen<IngestProgress>('ingest-progress', (event) => (progress.value = event.payload)))
   unlisten.push(await listen<FetchProgress>('fetch-progress', (event) => (progress.value = event.payload)))
   unlisten.push(await listen('ranges-refresh', () => (refreshingRanges.value = true)))
+  unlisten.push(await listen('sitemap-refresh', () => (refreshingSitemap.value = true)))
   unlisten.push(
     await getCurrentWebview().onDragDropEvent((event) => {
       if (event.payload.type === 'over' || event.payload.type === 'enter') dragging.value = true
@@ -207,7 +211,7 @@ onBeforeUnmount(() => unlisten.forEach((stop) => stop()))
         <footer class="flex flex-wrap items-center justify-between gap-4 border-t border-default px-4 py-3">
           <div class="flex flex-wrap gap-x-6 gap-y-2">
             <USwitch v-model="force" label="Replace files already ingested" :disabled="running" />
-            <USwitch v-model="offline" label="Work offline (do not refresh bot IP ranges)" :disabled="running" />
+            <USwitch v-model="offline" label="Work offline (do not refresh bot IP ranges or the sitemap)" :disabled="running" />
           </div>
           <UButton icon="i-lucide-play" label="Start ingest" :loading="running" @click="start()" />
         </footer>

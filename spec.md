@@ -155,13 +155,25 @@ CREATE TABLE requests (
   file_id       INTEGER
 );
 
--- Known URLs for crawl comparison (sitemap or imported list)
+-- Known URLs for crawl comparison (sitemap or imported list, 6.4).
+-- Where each origin's list came from is kept in `meta` (known_sitemap, known_import).
 CREATE TABLE known_urls (
-  path       VARCHAR,
-  origin     VARCHAR,   -- 'sitemap' | 'import'
-  lastmod    TIMESTAMP,
-  added_at   TIMESTAMP
+  path       VARCHAR,   -- the path, plus `?query` when the URL has one
+  origin     VARCHAR,   -- 'sitemap' | 'import'; one row per URL per origin
+  lastmod    TIMESTAMP, -- from the sitemap, UTC; NULL when absent or unreadable
+  added_at   TIMESTAMP,
+  sitemap    VARCHAR,   -- the sitemap file that listed it, as a path on the site; NULL for an import
+  first_seen TIMESTAMP  -- the first fetch that found it (kept across later fetches)
 );
+
+-- One row per sitemap fetch or import, and one per URL that fetch found added or removed
+-- since the one before (6.4, "Sitemap history"). `seen_at` is when the fetch ran, UTC.
+CREATE TABLE known_fetches (seen_at TIMESTAMP, origin VARCHAR, urls UBIGINT, added UBIGINT, removed UBIGINT);
+CREATE TABLE known_changes (seen_at TIMESTAMP, origin VARCHAR, change VARCHAR,   -- 'added' | 'removed'
+                            path VARCHAR, sitemap VARCHAR, lastmod TIMESTAMP);
+-- `sitemap`, `first_seen` and these two tables were added on 2026-12-05. A site made before
+-- then gains them at its next fetch or import (ADD COLUMN / CREATE TABLE IF NOT EXISTS), and
+-- the reports cope without them, so the schema version is unchanged.
 
 -- Small daily rollups that survive pruning of `requests`
 CREATE TABLE daily_totals  (day DATE, requests UBIGINT, pages UBIGINT, bytes UBIGINT,
@@ -431,7 +443,7 @@ Filtered to verified search bots by default, with a selector for which bot.
 10. Housekeeping: fetches of `robots.txt` and sitemaps per bot, with status codes.
 11. Googlebot smartphone vs desktop split.
 
-As built (items 6 and 7 wait for known URLs):
+As built:
 
 | Report | Tables | Items |
 | --- | --- | --- |
@@ -440,6 +452,9 @@ As built (items 6 and 7 wait for known URLs):
 | `crawl-errors` | `errors`, `redirects`, `inconsistent` | 3, 4, 5 |
 | `crawl-waste` | `summary`, `patterns` | 8 |
 | `crawl-housekeeping` | `by_bot`, `files` | 10 |
+| `uncrawled` | `urls`, `problems`, `by_sitemap`, `directories` | 6 |
+| `orphan-urls` | `urls`, `directories` | 7 |
+| `sitemap-changes` | `changes`, `fetches` | (added) |
 | `googlebot` | `by_crawler`, `series` | 11 |
 
 - **Who is counted.** With no bot filter: bots of kind `search`. With a bot filter: that bot, of any kind. With no verified filter: `verified` rows only, and the report's notes give the number of unverifiable and fake requests left out. A verified filter replaces that default. The `googlebot` report always counts the `googlebot` key.
@@ -449,7 +464,40 @@ As built (items 6 and 7 wait for known URLs):
 - **Timing.** `slowest` and the `avg_ms` column are left out of the result when no counted row has `request_ms`, and a note says why.
 - **Googlebot crawler** is read from the user agent: Image, Video and News by name, Smartphone when it names Android or Mobile, otherwise Desktop.
 
-Known URLs come from: fetching the site's sitemap (follow sitemap index files, handle gzipped sitemaps), or importing a CSV/TXT with a URL column. When no sitemap URL is given, look for one: the `Sitemap:` lines in the site's `robots.txt` first, then the usual locations (`/sitemap.xml`, `/sitemap_index.xml`, `/wp-sitemap.xml`). Store paths normalised to match log paths.
+- **Uncrawled** lists known URLs that none of the counted crawlers fetched in the period, with its `source` (the sitemap file that lists it, or `import`), its `lastmod` day, and `last_crawled`: the last fetch found in any stored log, so "not lately" can be told from "never". Totals give known, crawled and uncrawled; `by_sitemap` and `directories` give the same per sitemap file and per first directory, which shows what kind of page is being passed over (a sitemap plugin usually writes one file per content type). The path filter narrows the known URLs as well as the crawl.
+- **Problems** (a table of `uncrawled`): known URLs the crawlers did fetch, exactly as listed, whose last answer in the period was a redirect or an error. A sitemap should list only addresses that answer with the page, so each row is a wrong entry in the sitemap or a fault on the site. This table is the same under either way of matching.
+- **Orphans** are pages only: a URL the counted crawlers fetched that is not known, has no query string, is not an asset, robots.txt or a sitemap, and answered with a success (2xx or 304) the last time it was fetched in the period. Unknown URLs with a query string are counted in a note and left to `crawl-waste`. With no known URLs at all both reports are empty and say how to add some, since otherwise every page would be an orphan.
+- **Matching is exact unless asked otherwise** (owner's decision, 2026-12-05). By default a known URL is matched as written, path and query string together: a different trailing slash, letter case or query string is a different URL, as it is to a crawler. A well set up site redirects the other forms to one, so the tool is more use pointing the difference out than hiding it. Under exact matching the reports therefore show near misses: `uncrawled.urls` has `fetched_as` and `fetched_status` (the busiest address the crawlers did fetch that differs only by a trailing slash or the path's letter case, and what it last answered), `orphan-urls.urls` has `known_as` (the known URL an orphan differs from in the same way), and a note counts each. `url_match: loose` (`--match loose`, `url_match` in the MCP tool, "Ignore trailing slashes and letter case" on the two report screens, remembered by the app) compares on the lowercased path without its trailing slash, plus the query string as written: near misses then count as crawled and are not orphans, and the three columns are left out.
+
+#### Known URLs
+
+`crates/core/src/known.rs`. Two origins, kept side by side, and a URL is known if either has it: the site's **sitemap**, and an **imported list**. Fetching the sitemap again replaces the sitemap's URLs; importing again replaces the imported ones. Nothing is fetched on a schedule or as a side effect: a sitemap fetch is an outbound request the user starts (`logloupe urls <slug> sitemap`, or the Known URLs panel in the site's settings in the app), and `--offline` refuses it.
+
+- **Finding the sitemap.** Given an address, that is fetched. Given none, the tool looks: the `Sitemap:` lines of `https://<host>/robots.txt` for each of the site's hosts in turn, then `/sitemap.xml`, `/sitemap_index.xml` and `/wp-sitemap.xml`. A host that gives no answer at all is reported as that, not as "no sitemap".
+- **What is read.** Sitemap XML, sitemap index files (followed, breadth first), the plain-text form (one address per line), and gzip, told by its first bytes. Only a `<loc>` directly inside a `<url>` or `<sitemap>` entry counts, so image and video addresses are not taken for pages. RSS and Atom feeds are not read.
+- **Normalising.** The scheme, host and fragment are dropped and the path and query kept as written, with only what a browser would encode before sending (spaces, control characters, bytes outside ASCII) percent-encoded, to match what the log holds. Existing escapes are not touched, so `%c3` and `%C3` remain different.
+- **All or nothing.** If any sitemap in the set cannot be fetched or read, the fetch fails and the stored URLs are left alone: a list with a part missing would report that part's pages as orphans. A fetch or import that yields no URL for the site also changes nothing.
+- **The site is only opened for writing at the end**, after every download, so reports and the MCP server keep working while a large sitemap comes down.
+- **Importing** takes a text file with one address or path per line, a CSV (comma, semicolon or tab) whose first row names a column `URL`, `Address`, `Loc`, `Path`, `Page`, `Page URL` or `Link`, or a sitemap saved to disk. A bare path starting with `/` is accepted here, since the user wrote the file.
+- **Untrusted input.** A sitemap is whatever the server returns, and it names further addresses to fetch.
+  - Only `http` and `https` addresses, with no user name. Redirects are not followed by the HTTP library: each is checked first, and a redirect, a sitemap named in robots.txt, or a child of an index is only fetched when its host is one of the site's hosts (`www.` counting as the same site) or the host of the address the user typed. Anything else is counted, reported in a note and never requested. So a sitemap cannot send the fetch to another site or to an address on the local network.
+  - A page address on another host is left out and counted, and the note names the hosts so a missing site host is easy to spot.
+  - The XML is read by a small hand-written scanner: no DTD, no entity declarations, only the five predefined entities and numeric references. CDATA is taken as text.
+  - Limits: 64 MB per download, 256 MB once unpacked, 1,000 sitemap files, 5 million URLs, 5 redirects, index files three deep, 60 seconds per request.
+  - Values are stored through the appender, never spliced into SQL. Text from a server that reaches an error message is stripped of control characters and cut short.
+  - Requests carry `User-Agent: Logloupe/<version> (+https://logloupe.com)`, so they are recognisable in the site's own log. A firewall that refuses unknown agents answers 403; the message then suggests saving the sitemap from a browser and importing it.
+- **Tests** use a stand-in for the web (a map of address to answer); none makes a real request.
+
+#### Sitemap history and keeping it up to date
+
+Owner's decisions, 2026-12-05.
+
+- **Each fetch is compared with the one before.** The stored list is still replaced, but URLs that were not in the last list are recorded as `added` and URLs that have gone as `removed` (`known_changes`), with a row per fetch giving the counts (`known_fetches`). The first fetch is where the record starts and records no changes. A URL that stays keeps its `first_seen`. "Forget all" clears the record too.
+- **`sitemap-changes`** lists the changes, newest first, with the sitemap file, the `lastmod` the sitemap gave, and the last fetch of that URL by a verified search crawler in any stored log, which is what shows a removed page still being crawled or an added one not yet found. `fetches` lists each fetch with its counts. The date range does not narrow this report (a change is dated by when the fetch ran, which is usually after the newest log line); the path filter does. `uncrawled.urls` gains `listed_since`, the day a fetch first found the URL in the sitemap.
+- **What the dates mean.** `noticed` is when the fetch ran, in UTC, not when the site changed: a change is seen at the next fetch, so the record is as fine as the fetches are frequent.
+- **Kept up to date the way the bot IP ranges are.** Before an ingest or a fetch of logs (`logloupe ingest`, `logloupe fetch`, and both in the app), the site's sitemap is fetched again when the stored one is more than a day old (`known::refresh_if_stale`, the same age as `ranges::MAX_AGE`), from the address used last time, or by looking for it if it was found that way. Conditions: the user has fetched the sitemap for that site at least once, so nothing is requested from a site that was never asked about; the site's switch is on ("Keep the sitemap up to date" in the Known URLs panel, `logloupe urls <slug> auto on|off`; on unless switched off); and the run is not offline (`--offline`, or the app's "work offline" switch, which now covers both). A refresh that fails never stops the ingest: it is reported as a note and the stored URLs stay. It is still a request the user starts, by starting the ingest. Nothing runs on a timer.
+- **Not through the assistant.** The MCP tool `fetch_logs` does not refresh the sitemap: 7.3 allows it one kind of outbound request, and adding a second needs a decision there.
+- **Later, with the server version:** a daily fetch on a schedule, which is what gives the record a steady rhythm.
 
 ### 6.5 Drill-down
 
@@ -468,10 +516,10 @@ logloupe site add <slug> --host example.com [--host www.example.com] [--timezone
 logloupe site list | show <slug> | set <slug> [same options as add] | remove <slug>
 logloupe site timezones [search]       # the names --timezone accepts
 logloupe ingest <slug> <files or globs...> [--format auto|combined|<name>] [--force] [--overlap error|skip|allow]
-logloupe report <slug> <report-name> [--from DATE[THH:MM]] [--to DATE[THH:MM]] [filters...] [--table NAME] [--sort COLUMN [--desc]]
+logloupe report <slug> <report-name> [--from DATE[THH:MM]] [--to DATE[THH:MM]] [filters...] [--match exact|loose] [--table NAME] [--sort COLUMN [--desc]]
                      [--limit N] [--offset N] [--format json|table|csv]
 logloupe reports                       # list available report names, their tables and their parameters
-logloupe urls <slug> sitemap [URL] | import <file> | clear
+logloupe urls <slug> sitemap [URL] | import <file> | show | auto on|off | clear    # known URLs (6.4)
 logloupe ranges update | status
 logloupe geo update | status
 logloupe db stats [<slug>] | files <slug> | prune <slug> --before DATE [--rollups] | delete-file <slug> <file-id>
@@ -537,7 +585,7 @@ This envelope is the integration point for Laravel (invoke the binary from a que
 - **Four read-only tools** (each opens the site read-only and is marked `readOnlyHint`):
   - `list_sites`: the same listing as `site list --json`.
   - `list_reports`: names, descriptions and tables.
-  - `run_report`: `site`, `report`, then the date range and every filter the `report` command takes, as flat arguments, plus `granularity`, `threshold`, `table`, `sort`, `descending`, `limit`, `offset`. The reply is the envelope of 7.2, unchanged. `limit` defaults to 50 and is capped at 500, since a reply is read into an assistant's context.
+  - `run_report`: `site`, `report`, then the date range and every filter the `report` command takes, as flat arguments, plus `granularity`, `threshold`, `url_match`, `table`, `sort`, `descending`, `limit`, `offset`. The reply is the envelope of 7.2, unchanged. `limit` defaults to 50 and is capped at 500, since a reply is read into an assistant's context.
   - `block_list`: `site`, the filters, `by`, `style`, `min_hits`, `limit`. Returns text and a count. Verified bots and local addresses are left out as everywhere else (6.3.6), and the result says that nothing has been applied.
 - **One tool that writes, and only when asked for** (owner's decision, 2026-11-18). `logloupe mcp --allow-fetch` adds `fetch_logs`, so an assistant can bring a site up to date before reporting on it. It is `remote::fetch` (9.6), the same call as `logloupe fetch`, with these limits:
   - Off by default. Without the flag the tool is not listed, a call to it is refused with a message naming the flag, and the server makes no connection of any kind. This keeps the rule that every outbound call is one the user starts or can switch off: here the user switches it on, and the assistant then decides when. `--allow-fetch` with `--offline` is an error.
@@ -546,7 +594,7 @@ This envelope is the integration point for Laravel (invoke the binary from a que
   - It refreshes bot IP ranges older than a day first, as `logloupe fetch` does, and reports any that could not be updated.
   - It is marked `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`, so a client can ask the user before running it.
   - Known limits: no progress is reported while it runs and it cannot be cancelled, so a large first fetch may outlast the client's time limit (the fetch itself carries on and finishes).
-- **Nothing else that writes**: no ingest of local files, settings, pruning or deleting, and no other network request. Adding one needs a decision here first.
+- **Nothing else that writes**: no ingest of local files, settings, pruning or deleting, and no other network request. Adding one needs a decision here first. In particular an assistant cannot fetch a sitemap or import a URL list (6.4); it reads the `uncrawled` and `orphan-urls` reports against whatever the user has stored.
 - **Errors.** A tool that fails (no such site, a bad filter, a locked site) returns a result with `isError` and the message followed by the stable error code, so the assistant can correct itself. Only a malformed call is a JSON-RPC error. An argument the tool does not have is refused, so that a misspelt filter is not silently ignored.
 - **Untrusted content.** Report rows carry text from the logs, which the requester wrote, and an assistant may read it as instructions. The server cannot prevent that; what it does is state in its `instructions` and in the `run_report` description that this text is data, keep every tool read-only so that nothing here can be turned against the user's sites, and keep replies small. Arguments from the assistant are treated like any other input: the site name is validated, filters are escaped (`report::quote`), and the sort column is matched against the table's own columns.
 
@@ -556,8 +604,9 @@ This envelope is the integration point for Laravel (invoke the binary from a que
 
 - **Sites** screen: list of sites with date coverage, row count, size on disk, retention mode. Add/edit/delete.
 - **Ingest**: drag and drop files onto a site, or pick them. Shows format detected, progress, rows accepted/rejected/skipped, sample bad lines, the CDN warning (4.2), and a prompt when a file overlaps one already ingested (4.3).
-- **Reports**: left navigation grouped as Traffic, Bots, Abuse, SEO. A shared date range picker and filter bar. Each report is a chart (where it makes sense) above a sortable, virtualised table with CSV export and drill-down.
+- **Reports**: left navigation grouped as Traffic, Bots, Abuse, SEO. A shared date range picker and filter bar. Each report is a chart (where it makes sense) above a sortable, virtualised table with CSV export and drill-down. Known URLs are part of a site's settings, not of a report (owner's decision, 2026-12-05): the site's edit form on the Sites screen has a Known URLs panel under the other settings, with what is known and from where, a sitemap address box (empty means "look for it", and it shows the address last used; when looking finds nothing, the box asks for the address) with "Fetch sitemap", "Import a list", "Forget all", and once a sitemap has been fetched the switch "Keep the sitemap up to date". These take effect at once; the form's Save button is for the settings above them. The Uncrawled URLs and Orphan URLs screens carry only the switch for loose matching, which is a way of reading the report, and a button that goes to the Sites screen.
 - **Storage** screen: per-site and total disk usage, prune by date, delete by ingested file, clear, compact, delete site, and re-enrich (5.4) with a notice when stored rows are behind the current inputs.
+- **Default date range** (Settings; owner's decision, 2026-12-05): with no range chosen a report covers everything stored, which gets slower as a site's history grows, so the app fills the From day itself: the last 7 or 30 days of the site's data (30 unless changed), or everything. The days are counted back from the newest stored day in the site's time zone, not from today, so old logs still show something, and nothing is filled when the site holds fewer days than that. It is the app's own default, kept in the app's settings: the engine, the CLI and the MCP tool are unchanged and still cover everything when given no range. A range the user sets or clears is left alone until the site changes or the filters are cleared.
 - **Settings**: memory limit, threads, DNS lookups on/off, range list status and refresh, geo database status and refresh, editable thresholds and host lists.
 - Long operations run off the UI thread, report progress through Tauri events, and can be cancelled.
 - The frontend never holds a full result set. Tables request pages of rows.

@@ -188,7 +188,7 @@ watch(
             <UInput v-model="days" type="number" min="1" placeholder="any" class="w-20" :disabled="running" />
             days
           </label>
-          <USwitch v-model="offline" label="Do not refresh bot IP ranges first" :disabled="running" />
+          <USwitch v-model="offline" label="Do not refresh bot IP ranges or the sitemap first" :disabled="running" />
         </div>
         <div class="flex gap-2">
           <UButton label="Check server" color="neutral" variant="outline" :loading="checking" :disabled="running" @click="check" />

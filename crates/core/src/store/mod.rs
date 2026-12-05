@@ -75,8 +75,15 @@ CREATE TABLE known_urls (
   path       VARCHAR,
   origin     VARCHAR,
   lastmod    TIMESTAMP,
-  added_at   TIMESTAMP
+  added_at   TIMESTAMP,
+  sitemap    VARCHAR,
+  first_seen TIMESTAMP
 );
+
+CREATE TABLE known_fetches (
+  seen_at TIMESTAMP, origin VARCHAR, urls UBIGINT, added UBIGINT, removed UBIGINT);
+CREATE TABLE known_changes (
+  seen_at TIMESTAMP, origin VARCHAR, change VARCHAR, path VARCHAR, sitemap VARCHAR, lastmod TIMESTAMP);
 
 CREATE TABLE daily_totals  (day DATE, requests UBIGINT, pages UBIGINT, bytes UBIGINT,
                             unique_ips UBIGINT, s2xx UBIGINT, s3xx UBIGINT,

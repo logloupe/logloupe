@@ -32,7 +32,7 @@ const reports = [
   { name: 'bots', description: 'Registered bots.', tables: ['by_bot'] },
   { name: 'fake-bots', description: 'Fake bots.', tables: ['by_bot'] },
   { name: 'top-ips', description: 'Busiest addresses.', tables: ['by_ip'] },
-  ...['crawl', 'crawled-urls', 'crawl-errors', 'crawl-waste', 'crawl-housekeeping', 'googlebot'].map((name) => ({
+  ...['crawl', 'crawled-urls', 'crawl-errors', 'crawl-waste', 'crawl-housekeeping', 'uncrawled', 'orphan-urls', 'sitemap-changes', 'googlebot'].map((name) => ({
     name,
     description: 'Search engine crawling.',
     tables: ['by_bot'],
@@ -156,6 +156,15 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
         rows_skipped: 0, ingested_at: '2026-11-15T18:45:00Z',
       },
     ],
+    known_status: () => ({
+      urls: 1_240,
+      sitemap: {
+        urls: 1_240, at: '2026-11-15T18:50:00Z', source: null, found: 'named in https://www.example.com/robots.txt',
+        sitemaps: ['https://www.example.com/sitemap.xml', 'https://www.example.com/pages.xml', 'https://www.example.com/posts.xml'],
+      },
+      import: null,
+      refresh: true,
+    }),
     get_remote: () => ({ host: 'web1', port: null, paths: ['/var/log/nginx/access.log*'] }),
     list_remote: () => ({
       host: 'web1',

@@ -58,6 +58,12 @@ pub enum Error {
     #[error("{host}: {message}")]
     Remote { host: String, message: String },
 
+    /// A web address could not be read (a sitemap or robots.txt, spec 6.4).
+    /// The message is stripped of control characters; some of it may come
+    /// from the server.
+    #[error("{url}: {message}")]
+    Http { url: String, message: String },
+
     #[error("cancelled")]
     Cancelled,
 }
@@ -77,6 +83,7 @@ impl Error {
             Error::Overlap { .. } => "overlap",
             Error::UnknownReport(_) => "unknown_report",
             Error::Remote { .. } => "remote_error",
+            Error::Http { .. } => "http_error",
             Error::Cancelled => "cancelled",
         }
     }

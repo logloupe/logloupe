@@ -31,6 +31,18 @@ pub enum Granularity {
     Day,
 }
 
+/// How the uncrawled and orphan reports compare a crawled URL with a known
+/// one (spec 6.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UrlMatch {
+    /// Exactly as written.
+    #[default]
+    Exact,
+    /// Ignoring a trailing slash and the letter case of the path.
+    Loose,
+}
+
 /// Optional filters shared by every report.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
@@ -157,6 +169,8 @@ pub struct ReportParams {
     /// Bursts report: requests per minute from one address that count as a
     /// burst. `None` works it out from the site's normal rate.
     pub threshold: Option<u64>,
+    /// Uncrawled and orphan reports: how URLs are compared. `None` is exact.
+    pub url_match: Option<UrlMatch>,
     /// Return only this table.
     pub table: Option<String>,
     /// Order rows by this column instead of the table's usual order. Tables
@@ -176,6 +190,7 @@ impl Default for ReportParams {
             filters: Filters::default(),
             granularity: None,
             threshold: None,
+            url_match: None,
             table: None,
             sort: None,
             descending: false,
@@ -350,6 +365,24 @@ pub const REPORTS: &[ReportInfo] = &[
         description: "Fetches of robots.txt and sitemaps per crawler, with the status codes they got.",
         tables: &["by_bot", "files"],
         run: crawl::crawl_housekeeping,
+    },
+    ReportInfo {
+        name: "uncrawled",
+        description: "Known URLs (from the sitemap or an imported list) that search crawlers did not fetch in the period, and known URLs that answered them with a redirect or an error.",
+        tables: &["urls", "problems", "by_sitemap", "directories"],
+        run: crawl::uncrawled,
+    },
+    ReportInfo {
+        name: "orphan-urls",
+        description: "Pages search crawlers fetched that are not among the known URLs (the sitemap or an imported list).",
+        tables: &["urls", "directories"],
+        run: crawl::orphan_urls,
+    },
+    ReportInfo {
+        name: "sitemap-changes",
+        description: "URLs added to and removed from the sitemap between one fetch of it and the next, with when each was last crawled.",
+        tables: &["changes", "fetches"],
+        run: crawl::sitemap_changes,
     },
     ReportInfo {
         name: "googlebot",

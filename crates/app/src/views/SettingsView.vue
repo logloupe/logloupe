@@ -3,7 +3,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { api, errorMessage, type GeoStatus, type RangeStatus } from '../api'
 import { formatBytes, formatNumber, formatUtc } from '../format'
-import { loadSites, refreshReports, state } from '../state'
+import { applyDefaultRange, loadSites, refreshReports, state } from '../state'
 
 const toast = useToast()
 
@@ -12,7 +12,11 @@ const info = ref<{ version: string; data_dir: string; exe: string } | null>(null
 
 // Connecting an AI assistant: the text to paste into it, built from where
 // this copy of the app is installed and where its data is.
-const assistantFetch = ref(false)
+// The switch only chooses which text is shown: what the assistant may do is
+// decided by the text that was pasted into it. It is remembered so the card
+// still shows what was last copied.
+const assistantFetch = ref(localStorage.getItem('logloupe.assistantFetch') === 'true')
+watch(assistantFetch, (on) => localStorage.setItem('logloupe.assistantFetch', String(on)))
 const assistantArgs = computed(() => [
   'mcp',
   ...(assistantFetch.value ? ['--allow-fetch'] : []),
@@ -112,6 +116,20 @@ watch(
   (on) => localStorage.setItem('logloupe.dns', String(on)),
 )
 
+const rangeItems = [
+  { label: 'Last 7 days of data', value: 7 },
+  { label: 'Last 30 days of data', value: 30 },
+  { label: 'Everything', value: 0 },
+]
+watch(
+  () => state.defaultDays,
+  (days) => {
+    localStorage.setItem('logloupe.defaultDays', String(days))
+    applyDefaultRange(true)
+    refreshReports()
+  },
+)
+
 onMounted(load)
 </script>
 
@@ -184,6 +202,18 @@ onMounted(load)
       <USwitch v-model="state.dns" aria-label="Reverse DNS checks" />
     </section>
 
+    <section class="flex items-center justify-between gap-6 rounded-lg border border-default bg-default p-4">
+      <div>
+        <h2 class="text-sm font-semibold text-highlighted">Default date range</h2>
+        <p class="text-xs text-muted">
+          What reports cover when you have not chosen dates. The days are counted back from the newest day in the
+          site's logs, not from today. A shorter range keeps reports quick as a site's history grows; change the From
+          day on any report, or remove it, to look further back.
+        </p>
+      </div>
+      <USelect v-model="state.defaultDays" :items="rangeItems" size="sm" class="w-48 shrink-0" aria-label="Default date range" />
+    </section>
+
     <section v-if="geo" class="rounded-lg border border-default bg-default">
       <header class="flex items-center justify-between gap-4 border-b border-default px-4 py-2.5">
         <div>
@@ -251,8 +281,8 @@ onMounted(load)
       <div class="space-y-4 p-4 text-sm">
         <USwitch
           v-model="assistantFetch"
-          label="Let the assistant fetch the latest logs"
-          description="Adds one more tool: downloading new logs over SSH for sites that have a server set up on the Ingest screen. Off, the assistant can only read. This changes the text below, so copy it again after switching."
+          label="Include log fetching in the text below"
+          description="Adds one more tool for the assistant: downloading new logs over SSH for sites that have a server set up on the Ingest screen. Without it, the assistant can only read. This switch only changes the text below. An assistant that is already set up keeps what it was given until you replace its settings with the new text."
         />
 
         <div>

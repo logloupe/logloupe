@@ -126,6 +126,8 @@ export interface ReportParams {
   filters?: Filters
   granularity?: 'hour' | 'day' | null
   threshold?: number | null
+  /** Uncrawled and orphan reports: loose ignores a trailing slash and the path's letter case. */
+  url_match?: 'exact' | 'loose' | null
   table?: string | null
   /** Order rows by this column instead of the table's usual order. */
   sort?: string | null
@@ -200,6 +202,39 @@ export interface FetchOutcome {
   report: FetchReport
   range_notes: string[]
   ranges: RangeState
+}
+
+/** One origin's list of known URLs: the sitemap, or an imported file. */
+export interface KnownOrigin {
+  urls: number
+  /** When it was stored, UTC. */
+  at: string
+  /** The sitemap address asked for, or the imported file. Null when the sitemap was looked for. */
+  source: string | null
+  found: string | null
+  sitemaps: string[]
+}
+
+export interface KnownStatus {
+  /** Distinct known URLs, from either origin. */
+  urls: number
+  sitemap: KnownOrigin | null
+  import: KnownOrigin | null
+  /** Fetch the sitemap again before an ingest or a fetch when it is over a day old. */
+  refresh: boolean
+}
+
+export interface KnownReport {
+  origin: 'sitemap' | 'import'
+  urls: number
+  /** Null the first time, when there is nothing to compare with. */
+  added: number | null
+  removed: number | null
+  sitemaps: { url: string; urls: number }[]
+  other_hosts: number
+  invalid: number
+  notes: string[]
+  status: KnownStatus
 }
 
 /** What happened to the bot IP ranges before an ingest or a fetch. */
@@ -310,6 +345,11 @@ export const api = {
   listRemote: (slug: string, days: number | null) => call<RemoteListing>('list_remote', { slug, days }),
   fetchRemote: (slug: string, options: FetchOptions, offline: boolean) =>
     call<FetchOutcome>('fetch_remote', { slug, options, offline }),
+  knownStatus: (slug: string) => call<KnownStatus>('known_status', { slug }),
+  knownSitemap: (slug: string, url: string | null) => call<KnownReport>('known_sitemap', { slug, url }),
+  knownImport: (slug: string, path: string) => call<KnownReport>('known_import', { slug, path }),
+  knownClear: (slug: string) => call<number>('known_clear', { slug }),
+  knownSetRefresh: (slug: string, on: boolean) => call<KnownStatus>('known_set_refresh', { slug, on }),
   listReports: () => call<ReportListing[]>('list_reports'),
   runReport: (slug: string, name: string, params: ReportParams) =>
     call<ReportResult>('run_report', { slug, name, params }),

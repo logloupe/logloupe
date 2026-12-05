@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use chrono::NaiveDate;
 use logloupe_core::bots::{Registry, ranges};
 use logloupe_core::ingest::{self, FileReport, IngestOptions};
+use logloupe_core::known::{self, KnownReport, KnownStatus};
 use logloupe_core::maintain::{
     self, CompactResult, IngestedFile, ReenrichResult, SettingsChange, SiteEntry, SiteStats,
 };
@@ -273,7 +274,8 @@ async fn fetch_remote(
     let cancel = Arc::clone(&state.cancel);
     cancel.store(false, Ordering::Relaxed);
     blocking(move || {
-        let (ranges, range_notes) = refresh_ranges(&app, &dir, offline)?;
+        let (ranges, mut range_notes) = refresh_ranges(&app, &dir, offline)?;
+        range_notes.extend(refresh_sitemap(&app, &dir, &slug, &opts, offline, &cancel));
         let mut store = Store::open(&dir, &slug, Mode::ReadWrite, &opts)?;
         let mut progress = |p: remote::Progress<'_>| {
             let _ = app.emit(
@@ -312,7 +314,8 @@ async fn ingest_files(
     let cancel = Arc::clone(&state.cancel);
     cancel.store(false, Ordering::Relaxed);
     blocking(move || {
-        let (ranges, range_notes) = refresh_ranges(&app, &dir, offline)?;
+        let (ranges, mut range_notes) = refresh_ranges(&app, &dir, offline)?;
+        range_notes.extend(refresh_sitemap(&app, &dir, &slug, &opts, offline, &cancel));
         let mut store = Store::open(&dir, &slug, Mode::ReadWrite, &opts)?;
         let mut progress = |p: ingest::Progress<'_>| {
             let _ = app.emit(
@@ -333,6 +336,110 @@ async fn ingest_files(
         })
     })
     .await
+}
+
+#[tauri::command]
+async fn known_status(state: State<'_, AppState>, slug: String) -> CommandResult<KnownStatus> {
+    let (dir, opts) = (state.dir.clone(), state.opts.clone());
+    blocking(move || known::status(&Store::open(&dir, &slug, Mode::ReadOnly, &opts)?)).await
+}
+
+/// Fetches the site's sitemap and stores its pages. Emits `known-progress`
+/// with each address as it is asked for. `cancel_ingest` stops it.
+#[tauri::command]
+async fn known_sitemap(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    slug: String,
+    url: Option<String>,
+) -> CommandResult<KnownReport> {
+    let (dir, opts) = (state.dir.clone(), state.opts.clone());
+    let cancel = Arc::clone(&state.cancel);
+    cancel.store(false, Ordering::Relaxed);
+    blocking(move || {
+        let mut progress = |url: &str, _done: usize| {
+            let _ = app.emit("known-progress", url);
+        };
+        known::fetch_sitemap(
+            &dir,
+            &slug,
+            &opts,
+            url.as_deref(),
+            &known::http_get,
+            &mut progress,
+            &cancel,
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+async fn known_import(
+    state: State<'_, AppState>,
+    slug: String,
+    path: PathBuf,
+) -> CommandResult<KnownReport> {
+    let (dir, opts) = (state.dir.clone(), state.opts.clone());
+    blocking(move || known::import(&Store::open(&dir, &slug, Mode::ReadWrite, &opts)?, &path)).await
+}
+
+/// Switches on or off fetching the sitemap again before an ingest or a fetch.
+#[tauri::command]
+async fn known_set_refresh(
+    state: State<'_, AppState>,
+    slug: String,
+    on: bool,
+) -> CommandResult<KnownStatus> {
+    let (dir, opts) = (state.dir.clone(), state.opts.clone());
+    blocking(move || known::set_refresh(&Store::open(&dir, &slug, Mode::ReadWrite, &opts)?, on))
+        .await
+}
+
+/// Before an ingest or a fetch: fetches the site's sitemap again when the
+/// stored one is over a day old, unless working offline. Emits
+/// `sitemap-refresh` when a download starts. Never stops the run: what
+/// happened comes back as notes.
+fn refresh_sitemap(
+    app: &AppHandle,
+    dir: &DataDir,
+    slug: &str,
+    opts: &OpenOptions,
+    offline: bool,
+    cancel: &AtomicBool,
+) -> Vec<String> {
+    if offline {
+        return Vec::new();
+    }
+    let mut progress = |_: &str, done: usize| {
+        if done == 0 {
+            let _ = app.emit("sitemap-refresh", ());
+        }
+    };
+    match known::refresh_if_stale(dir, slug, opts, &known::http_get, &mut progress, cancel) {
+        Ok(Some(report)) => match (report.added.unwrap_or(0), report.removed.unwrap_or(0)) {
+            (0, 0) => Vec::new(),
+            (added, removed) => vec![format!(
+                "The sitemap was fetched again: {added} URL(s) added and {removed} removed since the last \
+                 fetch. The Sitemap changes report lists them."
+            )],
+        },
+        // The run that follows reports a missing or busy site itself.
+        Ok(None)
+        | Err(
+            logloupe_core::Error::SiteNotFound(_)
+            | logloupe_core::Error::SiteLocked(_)
+            | logloupe_core::Error::Cancelled,
+        ) => Vec::new(),
+        Err(error) => vec![format!(
+            "Could not refresh the sitemap, so the known URLs are as they were: {error}"
+        )],
+    }
+}
+
+#[tauri::command]
+async fn known_clear(state: State<'_, AppState>, slug: String) -> CommandResult<u64> {
+    let (dir, opts) = (state.dir.clone(), state.opts.clone());
+    blocking(move || known::clear(&Store::open(&dir, &slug, Mode::ReadWrite, &opts)?)).await
 }
 
 #[tauri::command]
@@ -613,6 +720,11 @@ fn main() {
             remove_remote,
             list_remote,
             fetch_remote,
+            known_status,
+            known_sitemap,
+            known_import,
+            known_clear,
+            known_set_refresh,
             list_reports,
             run_report,
             export_csv,

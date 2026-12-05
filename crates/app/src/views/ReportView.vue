@@ -42,6 +42,9 @@ const rangeText = computed(() => {
 })
 
 const isOverview = computed(() => props.report === 'overview')
+// These two compare the crawl with the site's known URLs (set up in the
+// site's settings), and can match them exactly or loosely.
+const usesKnownUrls = computed(() => ['uncrawled', 'orphan-urls'].includes(props.report))
 // Reports with a time series load it whole, so the chart is not one page of it.
 const hasSeries = computed(() => ['overview', 'bots', 'status-codes', 'crawl', 'googlebot'].includes(props.report))
 
@@ -182,6 +185,13 @@ async function exportCsv(table: string) {
 }
 
 watch(() => [props.report, state.slug, state.revision, granularity.value], load, { immediate: true })
+watch(
+  () => state.looseUrls,
+  (on) => {
+    localStorage.setItem('logloupe.looseUrls', String(on))
+    void load()
+  },
+)
 </script>
 
 <template>
@@ -231,6 +241,24 @@ watch(() => [props.report, state.slug, state.revision, granularity.value], load,
         />
       </div>
     </div>
+
+    <section v-if="usesKnownUrls" class="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-default bg-default px-4 py-3">
+      <USwitch
+        v-model="state.looseUrls"
+        label="Ignore trailing slashes and letter case"
+        description="Off, a URL only counts when it was fetched exactly as listed, and the tables point out near misses. On, those count as the same URL."
+      />
+      <UButton
+        icon="i-lucide-settings-2"
+        label="Sitemap and URL list"
+        size="sm"
+        color="neutral"
+        variant="outline"
+        class="shrink-0"
+        title="The site's known URLs are set up in its settings, on the Sites screen"
+        @click="state.view = 'sites'"
+      />
+    </section>
 
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" :title="error" />
 

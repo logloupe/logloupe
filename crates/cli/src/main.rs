@@ -12,9 +12,11 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use logloupe_core::bots::{Registry, ranges as bot_ranges};
 use logloupe_core::ingest::{self, FileReport, FileStatus, IngestOptions};
 use logloupe_core::remote::{self, FetchOptions, FileState, Phase, Remote, Ssh};
-use logloupe_core::report::{self, Bound, Filters, Granularity, ReportParams, ReportResult, Table};
+use logloupe_core::report::{
+    self, Bound, Filters, Granularity, ReportParams, ReportResult, Table, UrlMatch,
+};
 use logloupe_core::store::{DataDir, Mode, OpenOptions, SettingsPatch, SiteSettings, Store};
-use logloupe_core::{Error, Result, maintain};
+use logloupe_core::{Error, Result, known, maintain};
 use serde_json::{Value as Json, json};
 
 mod output;
@@ -83,6 +85,8 @@ enum Command {
     Report(ReportArgs),
     /// List available reports
     Reports,
+    /// Known URLs: the site's sitemap or a list of its pages, for the uncrawled and orphan reports
+    Urls(UrlsArgs),
     /// Storage: sizes, ingested files, pruning, compaction
     #[command(subcommand)]
     Db(DbCommand),
@@ -254,11 +258,54 @@ enum RemoteCommand {
     },
 }
 
+#[derive(Args)]
+struct UrlsArgs {
+    slug: String,
+    #[command(subcommand)]
+    command: UrlsCommand,
+}
+
+#[derive(Subcommand)]
+enum UrlsCommand {
+    /// Fetch the site's sitemap, following sitemap index files, and store its pages.
+    /// Replaces the pages from the last fetch
+    Sitemap {
+        /// The sitemap's address. Without it, the site's robots.txt is read for
+        /// `Sitemap:` lines, then the usual addresses are tried
+        url: Option<String>,
+    },
+    /// Import a list of URLs: one address or path per line, a CSV file with a
+    /// column named URL or Address, or a sitemap saved to disk. Replaces the last import
+    Import { file: PathBuf },
+    /// Show how many URLs are known and where they came from
+    Show,
+    /// Fetch the sitemap again before an ingest or a fetch when the stored one
+    /// is over a day old (on unless switched off)
+    Auto {
+        #[arg(value_enum)]
+        state: OnOff,
+    },
+    /// Forget every known URL and the record of what changed between fetches
+    Clear,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum ReportFormat {
     Json,
     Table,
     Csv,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum OnOff {
+    On,
+    Off,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum MatchArg {
+    Exact,
+    Loose,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -346,6 +393,10 @@ struct ReportArgs {
     /// Bursts report: requests a minute from one address that count as a burst
     #[arg(long, value_name = "RATE")]
     threshold: Option<u64>,
+    /// Uncrawled and orphan reports: how a crawled URL is compared with a known
+    /// one. loose ignores a trailing slash and the letter case of the path
+    #[arg(long = "match", value_enum, value_name = "HOW")]
+    url_match: Option<MatchArg>,
     /// Return only this table
     #[arg(long, value_name = "NAME")]
     table: Option<String>,
@@ -484,6 +535,7 @@ fn run(cli: Cli, json: bool) -> Result<()> {
         Command::Remote(command) => remote_command(&app, command),
         Command::Report(args) => run_report(&app, args),
         Command::Reports => list_reports(&app),
+        Command::Urls(args) => urls(&app, args),
         Command::Db(command) => db(&app, command),
         Command::Ranges(command) => ranges(&app, command),
         Command::Reenrich { slug } => reenrich(&app, &slug),
@@ -734,6 +786,7 @@ fn run_ingest(app: &App, args: IngestArgs) -> Result<()> {
     };
 
     refresh_ranges(app);
+    refresh_sitemap(app, &args.slug);
     let mut store = app.open(&args.slug, Mode::ReadWrite)?;
     let show_progress = !app.quiet && std::io::stderr().is_terminal();
     let mut progress = |p: ingest::Progress<'_>| {
@@ -934,6 +987,171 @@ fn remote_command(app: &App, command: RemoteCommand) -> Result<()> {
     Ok(())
 }
 
+/// Fetches the site's sitemap again when the stored one is over a day old,
+/// before an ingest or a fetch, as the bot IP ranges are. Never stops the
+/// run: a failure is a note.
+fn refresh_sitemap(app: &App, slug: &str) {
+    if app.offline {
+        return;
+    }
+    let mut progress = |url: &str, done: usize| {
+        if done == 0 {
+            app.note("Refreshing the sitemap (skip with --offline, or `logloupe urls <site> auto off`)...");
+        }
+        app.note(&format!("Fetching {url}"));
+    };
+    match known::refresh_if_stale(
+        &app.dir,
+        slug,
+        &app.opts,
+        &known::http_get,
+        &mut progress,
+        &AtomicBool::new(false),
+    ) {
+        Ok(None) => {}
+        Ok(Some(report)) => app.note(&format!(
+            "Sitemap: {} URLs, {} added and {} removed since the last fetch.",
+            number(report.urls),
+            number(report.added.unwrap_or(0)),
+            number(report.removed.unwrap_or(0))
+        )),
+        // The ingest that follows reports a missing or locked site itself.
+        Err(Error::SiteNotFound(_) | Error::SiteLocked(_)) => {}
+        Err(error) => app.note(&format!(
+            "note: could not refresh the sitemap, so the known URLs are as they were: {error}"
+        )),
+    }
+}
+
+fn print_known_status(slug: &str, status: &known::KnownStatus) {
+    if status.urls == 0 {
+        println!(
+            "No known URLs. Fetch the sitemap with `logloupe urls {slug} sitemap`, or import a list with `logloupe urls {slug} import <file>`."
+        );
+        return;
+    }
+    println!("{:<10}{}", "known", number(status.urls));
+    if let Some(sitemap) = &status.sitemap {
+        println!(
+            "{:<10}{} URLs, fetched {}",
+            "sitemap",
+            number(sitemap.urls),
+            sitemap.at
+        );
+        for url in &sitemap.sitemaps {
+            println!("{:<10}{url}", "");
+        }
+        println!(
+            "{:<10}{}",
+            "refresh",
+            if status.refresh {
+                "before an ingest or fetch, when over a day old"
+            } else {
+                "off"
+            }
+        );
+    }
+    if let Some(import) = &status.import {
+        println!(
+            "{:<10}{} URLs, imported {} from {}",
+            "import",
+            number(import.urls),
+            import.at,
+            import.source.as_deref().unwrap_or("a file")
+        );
+    }
+}
+
+fn print_known_report(app: &App, slug: &str, report: &known::KnownReport) {
+    if app.json {
+        app.emit(&with_site(slug, report));
+        return;
+    }
+    for sitemap in &report.sitemaps {
+        println!("{:>9}  {}", number(sitemap.urls), sitemap.url);
+    }
+    if let (Some(added), Some(removed)) = (report.added, report.removed) {
+        println!(
+            "{} added and {} removed since the last one.",
+            number(added),
+            number(removed)
+        );
+    }
+    println!(
+        "Stored {} URLs from the {}. {} known in all.",
+        number(report.urls),
+        if report.origin == "sitemap" {
+            "sitemap"
+        } else {
+            "file"
+        },
+        number(report.status.urls)
+    );
+    for note in &report.notes {
+        app.note(&format!("note: {note}"));
+    }
+    println!(
+        "\nSee them against the crawl with `logloupe report {slug} uncrawled` and `logloupe report {slug} orphan-urls`."
+    );
+}
+
+fn urls(app: &App, args: UrlsArgs) -> Result<()> {
+    let slug = args.slug;
+    match args.command {
+        UrlsCommand::Sitemap { url } => {
+            if app.offline {
+                return Err(Error::Invalid(
+                    "urls sitemap fetches the sitemap from the site; remove --offline".into(),
+                ));
+            }
+            let mut progress = |url: &str, _done: usize| app.note(&format!("Fetching {url}"));
+            let report = known::fetch_sitemap(
+                &app.dir,
+                &slug,
+                &app.opts,
+                url.as_deref(),
+                &known::http_get,
+                &mut progress,
+                &AtomicBool::new(false),
+            )?;
+            print_known_report(app, &slug, &report);
+        }
+        UrlsCommand::Import { file } => {
+            let store = app.open(&slug, Mode::ReadWrite)?;
+            let report = known::import(&store, &file)?;
+            print_known_report(app, &slug, &report);
+        }
+        UrlsCommand::Show => {
+            let store = app.open(&slug, Mode::ReadOnly)?;
+            let status = known::status(&store)?;
+            if app.json {
+                app.emit(&with_site(&slug, &status));
+            } else {
+                print_known_status(&slug, &status);
+            }
+        }
+        UrlsCommand::Auto { state } => {
+            let store = app.open(&slug, Mode::ReadWrite)?;
+            let status = known::set_refresh(&store, state == OnOff::On)?;
+            if app.json {
+                app.emit(&with_site(&slug, &status));
+            } else {
+                print_known_status(&slug, &status);
+            }
+        }
+        UrlsCommand::Clear => {
+            let store = app.open(&slug, Mode::ReadWrite)?;
+            let removed = known::clear(&store)?;
+            if app.json {
+                app.emit(&json!({ "site": slug, "removed": removed }));
+            } else {
+                println!("Forgot {} known URL(s) for '{slug}'.", number(removed));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn run_fetch(app: &App, args: FetchArgs) -> Result<()> {
     need_network(app, "fetch")?;
     let options = FetchOptions {
@@ -947,6 +1165,7 @@ fn run_fetch(app: &App, args: FetchArgs) -> Result<()> {
     };
 
     refresh_ranges(app);
+    refresh_sitemap(app, &args.slug);
     let mut store = app.open(&args.slug, Mode::ReadWrite)?;
     let show_progress = !app.quiet && std::io::stderr().is_terminal();
     let mut progress = |p: remote::Progress<'_>| {
@@ -1008,6 +1227,10 @@ fn run_report(app: &App, args: ReportArgs) -> Result<()> {
             GranularityArg::Day => Granularity::Day,
         }),
         threshold: args.threshold,
+        url_match: args.url_match.map(|m| match m {
+            MatchArg::Exact => UrlMatch::Exact,
+            MatchArg::Loose => UrlMatch::Loose,
+        }),
         table: args.table,
         sort: args.sort,
         descending: args.desc,
@@ -1116,7 +1339,7 @@ fn list_reports(app: &App) -> Result<()> {
         app.emit(&json!({
             "reports": reports,
             "parameters": ["from", "to", "status", "status-code", "path-prefix", "ip", "source", "country", "asn",
-                           "bot", "verified", "referrer", "user-agent", "granularity", "table", "sort", "desc", "limit",
+                           "bot", "verified", "referrer", "user-agent", "granularity", "match", "table", "sort", "desc", "limit",
                            "offset", "format"],
         }));
         return Ok(());

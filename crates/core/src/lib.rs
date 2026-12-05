@@ -9,6 +9,7 @@ pub mod error;
 pub mod format;
 pub mod geo;
 pub mod ingest;
+pub mod known;
 pub mod maintain;
 pub mod mcp;
 pub mod remote;

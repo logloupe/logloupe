@@ -30,6 +30,10 @@ export const state = reactive({
   asn: '',
   /** Check bots by reverse DNS too. On unless switched off in Settings. */
   dns: localStorage.getItem('logloupe.dns') !== 'false',
+  /** Uncrawled and orphan reports: ignore a trailing slash and letter case when matching URLs. */
+  looseUrls: localStorage.getItem('logloupe.looseUrls') === 'true',
+  /** How many of the latest days of data reports open on: 7, 30, or 0 for everything. */
+  defaultDays: Number(localStorage.getItem('logloupe.defaultDays') ?? '30'),
   /** Bumped to make open reports reload. */
   revision: 0,
   /** An ingest or other long write is running; reports cannot open the site. */
@@ -38,17 +42,59 @@ export const state = reactive({
 
 export const currentSite = computed(() => state.sites.find((s) => s.slug === state.slug) ?? null)
 
+/** The From day last filled in by the default range, to tell it from one the user chose. */
+let defaultFrom = ''
+
+/** The day a moment falls on in a time zone, as YYYY-MM-DD. */
+function dayIn(iso: string, timeZone: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso))
+  } catch {
+    return iso.slice(0, 10)
+  }
+}
+
+/**
+ * Starts the date range at the latest days of the site's data (Settings,
+ * "Default date range"), counted back from its newest day rather than from
+ * today, so an old log still shows something. It leaves alone a range the
+ * user set or cleared by hand, unless `reset` asks for the default back.
+ */
+export function applyDefaultRange(reset = false): void {
+  const untouched = state.from === defaultFrom && !state.to && !state.fromTime
+  if (!reset && !untouched) return
+  const stats = currentSite.value?.stats
+  let from = ''
+  if (state.defaultDays > 0 && stats?.last_ts) {
+    const last = new Date(`${dayIn(stats.last_ts, stats.timezone)}T00:00:00Z`)
+    last.setUTCDate(last.getUTCDate() - (state.defaultDays - 1))
+    from = last.toISOString().slice(0, 10)
+    // Nothing is narrowed when the site holds fewer days than that.
+    if (stats.first_ts && from <= dayIn(stats.first_ts, stats.timezone)) from = ''
+  }
+  defaultFrom = from
+  state.from = from
+  if (reset) {
+    state.to = ''
+    state.fromTime = ''
+    state.toTime = ''
+  }
+}
+
 export async function loadSites(): Promise<void> {
   state.sites = await api.listSites()
   state.sitesLoaded = true
   if (!state.sites.some((s) => s.slug === state.slug)) {
     state.slug = state.sites[0]?.slug ?? ''
   }
+  // New logs move the newest day, and the default range follows it.
+  applyDefaultRange()
 }
 
 export function selectSite(slug: string): void {
   state.slug = slug
   localStorage.setItem('logloupe.site', slug)
+  applyDefaultRange()
   state.revision++
 }
 
@@ -57,10 +103,7 @@ export function refreshReports(): void {
 }
 
 export function clearFilters(): void {
-  state.from = ''
-  state.to = ''
-  state.fromTime = ''
-  state.toTime = ''
+  applyDefaultRange(true)
   state.bot = ''
   state.verified = ''
   state.statusClass = ''
@@ -118,6 +161,7 @@ export function reportParams(extra: Partial<ReportParams> = {}): ReportParams {
     from: bound(state.from, state.fromTime),
     to: bound(state.to, state.toTime),
     filters,
+    url_match: state.looseUrls ? 'loose' : null,
     limit: 50,
     offset: 0,
     ...extra,

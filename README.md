@@ -8,7 +8,7 @@ Analyses web server access logs: traffic sources, bots, abuse and crawl problems
 
 One Rust engine (`crates/core`) with a command-line tool (`crates/cli`) and a desktop app (`crates/app`). The full design is in [spec.md](spec.md), and what is done and what is left is in [TODO.md](TODO.md).
 
-Status: **early release.** Working today: ingest of plain and gzip combined-format logs (nginx, Apache, cPanel), de-duplication, traffic, bot and abuse reports, bot verification, country and network lookup, block lists, fetching logs from a server over SSH, the SEO crawl reports (what verified search crawlers fetched, the errors and redirects they were served, crawl waste, robots.txt and sitemap fetches, Googlebot smartphone against desktop), sortable tables, a time zone picker, and an MCP server so an AI assistant can read the reports. Built since the last release: browser user agents coming from hosting networks, in the Undeclared report; report ranges that start and end at a time of day; reverse DNS checks on by default in the command-line tool. Not built yet: custom log formats, and the reports that need a sitemap (uncrawled and orphan URLs). The desktop app is only built for Windows so far.
+Status: **early release.** Working today: ingest of plain and gzip combined-format logs (nginx, Apache, cPanel), de-duplication, traffic, bot and abuse reports, bot verification, country and network lookup, block lists, fetching logs from a server over SSH, the SEO crawl reports (what verified search crawlers fetched, the errors and redirects they were served, crawl waste, robots.txt and sitemap fetches, Googlebot smartphone against desktop), sortable tables, a time zone picker, and an MCP server so an AI assistant can read the reports. Built since the last release: browser user agents coming from hosting networks, in the Undeclared report; report ranges that start and end at a time of day; reverse DNS checks on by default in the command-line tool; known URLs from a sitemap or an imported list, with the uncrawled and orphan URL reports. Not built yet: custom log formats, and Cloudflare edge logs. The desktop app is only built for Windows so far.
 
 ## Download and install
 
@@ -33,6 +33,7 @@ logloupe report example bursts --from 2026-11-14T14:00 --to 2026-11-14T15:30
 logloupe db stats
 ```
 
+- With no `--from` or `--to`, a report covers everything stored. The app instead opens on the last 30 days of a site's data, counted back from its newest day; Settings has "Default date range" to make that 7 days or everything.
 - `--from` and `--to` take a day or a day and a time, in the site's time zone. A day alone covers the whole day; an end time is left out, so `14:00` to `15:00` is one hour. In the app, the time boxes next to the From and To days do the same.
 - The site's time zone is the clock reports are shown in, not necessarily the server's. Each log line records its own offset, so a server on New York time can be read in London time by setting the site to `Europe/London`.
 
@@ -40,6 +41,30 @@ logloupe db stats
 - `report --format json` writes exactly one JSON document to stdout (the envelope in spec 7.2). Other commands take `--json`.
 - Ingesting a file twice is a no-op. A log that has grown since last time only adds its new lines.
 - Exit codes: 0 success, 1 failure, 2 usage error, 75 site in use by another process (retry, or pass `--wait-lock <seconds>`).
+
+## Known URLs: what crawlers missed, and what they found that you did not list
+
+Two SEO reports compare the crawl with the pages a site means to have:
+
+```
+logloupe urls example sitemap                 # look for the sitemap: robots.txt, then the usual addresses
+logloupe urls example sitemap https://www.example.com/sitemap_index.xml
+logloupe urls example import crawl-export.csv # or a list you already have
+logloupe urls example show
+logloupe report example uncrawled             # known URLs no verified search crawler fetched in the period
+logloupe report example orphan-urls           # pages they fetched that are not in the list
+```
+
+- `sitemap` follows sitemap index files and reads gzip and plain-text sitemaps. Fetching again replaces what the last fetch stored. If any sitemap in the set cannot be read, nothing is changed, because a list with a part missing would report that part's pages as orphans.
+- `import` takes a text file with one address or path per line, a CSV file whose first row names a column `URL`, `Address`, `Loc`, `Path` or `Page` (a Screaming Frog export works as it is), or a sitemap saved to disk. Imported URLs are kept alongside the sitemap's; a URL is known if either has it.
+- URLs are matched exactly by default: a different trailing slash, letter case or query string is a different URL. A site should redirect the other forms to one, so the reports point near misses out instead of hiding them: an uncrawled URL shows the address that was fetched instead and what it answered (`/page` listed, `/page/` fetched, or the listed one answering 301), and an orphan shows the known URL it nearly matches. `--match loose` (in the app, "Ignore trailing slashes and letter case") treats them as the same URL.
+- The uncrawled report's `problems` table lists URLs in the sitemap that answered the crawlers with a redirect or an error. A sitemap should only list addresses that answer with the page.
+- `by_sitemap` counts known, crawled and uncrawled URLs per sitemap file, which usually means per type of page.
+- **The sitemap is kept up to date and its changes are recorded.** Once you have fetched a site's sitemap, it is fetched again before an ingest or a log fetch whenever the stored copy is over a day old, the same rule as the bot IP lists. `--offline` skips it, and `logloupe urls example auto off` switches it off for a site. Each fetch records which URLs were added and removed since the one before: `logloupe report example sitemap-changes` lists them with the last time each was crawled, so a removed page that is still being crawled, or a new one not yet found, stands out. The first fetch is where the record starts.
+- Addresses on a host that is not one of the site's `--host` names are left out, and the command says which hosts those were.
+- The uncrawled report also shows when each URL was last fetched in any stored log, so "not this week" can be told from "never".
+- In the app, the same three actions are in the site's settings: on the Sites screen, press the pencil on a site and look under "Known URLs". The address you fetched from is remembered and shown there.
+- The sitemap fetch is a request to your own site, made only when you ask, with the user agent `Logloupe/<version>`. If a firewall answers 403, save the sitemap from a browser and import the file.
 
 ## Fetching logs from a server
 
@@ -129,8 +154,9 @@ IP geolocation by [DB-IP](https://db-ip.com), used under its Creative Commons At
 
 ## Security and privacy notes
 
-- **Nothing is sent anywhere.** The only outbound requests are the bot IP lists, the DB-IP database download, reverse DNS lookups, SSH connections to a server you have set up for a site, and (later) sitemap fetches. Each is started by the user or can be turned off: `--offline` for all of them, `--no-dns` (or "Reverse DNS checks" in the app's Settings) for reverse DNS alone. The app bundles its icons and runs under a content security policy that blocks every other connection.
+- **Nothing is sent anywhere.** The only outbound requests are the bot IP lists, the DB-IP database download, reverse DNS lookups, SSH connections to a server you have set up for a site, and a fetch of the site's own sitemap (when you ask for one, and after that before an ingest when the stored copy is over a day old). Each is started by the user or can be turned off: `--offline` for all of them, `--no-dns` (or "Reverse DNS checks" in the app's Settings) for reverse DNS alone. The app bundles its icons and runs under a content security policy that blocks every other connection.
 - **Fetching over SSH treats both ends as untrusted.** The host and the paths you enter are checked before they reach `ssh` or the server's shell: a host cannot start with `-` (which `ssh` would read as an option), and a path may hold only letters, digits, a few punctuation marks and the wildcards `* ? [ ]`. File names the server sends back are checked the same way and quoted, a download is cut off the moment it exceeds the size the server announced, and `ssh` runs in batch mode so it can never sit waiting for a password.
+- **A sitemap is untrusted too.** It is whatever the server returns, and it names more addresses to fetch. Only `http` and `https` addresses on the site's own hosts are requested: a redirect, a sitemap named in robots.txt or a child of a sitemap index that points anywhere else is reported and not followed, so a sitemap cannot send the fetch to another site or to something on your local network. The XML is read by a small parser that ignores DTDs and entity declarations, and downloads, unpacked size, file count and URL count are all capped.
 - **Access logs are personal data.** They contain IP addresses. Keep `samples/` and site databases out of version control and backups you do not control.
 - **Log content is untrusted.** Paths, referrers and user agents are written by whoever sent the request. They are stored through DuckDB's appender, never spliced into SQL; filter values are escaped; report connections are read-only with DuckDB's external file and network access switched off. CSV exports prefix cells that start with `=`, `+`, `-` or `@` with an apostrophe so a spreadsheet does not run them as formulas. The CLI replaces control characters before printing.
 - **Site names are validated** wherever they are used, so a name such as `../other` cannot make the tool open or delete a file outside the data directory.

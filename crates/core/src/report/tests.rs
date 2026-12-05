@@ -1209,6 +1209,275 @@ fn crawl_waste_housekeeping_and_googlebot_split() {
     assert_eq!(rows(&result, "series").len(), 3);
 }
 
+/// Stores a list of known URLs for the crawl fixture's site.
+fn know(tmp: &TempDataDir, store: &Store, urls: &[&str]) {
+    let list = tmp.0.root().join("known.txt");
+    std::fs::write(&list, urls.join("\n")).unwrap();
+    crate::known::import(store, &list).unwrap();
+}
+
+fn has_note(result: &ReportResult, start: &str) -> bool {
+    result.notes.iter().any(|n| n.starts_with(start))
+}
+
+#[test]
+fn uncrawled_urls_are_known_but_not_fetched() {
+    let (tmp, store) = crawl_fixture("report-uncrawled");
+    // A site made before the sitemap file was recorded per URL still reports.
+    store
+        .conn
+        .execute_batch("ALTER TABLE known_urls DROP COLUMN sitemap")
+        .unwrap();
+
+    // With nothing known there is nothing to list, and the report says why.
+    let result = run(&store, "uncrawled", &ReportParams::default()).unwrap();
+    assert!(rows(&result, "urls").is_empty());
+    assert!(has_note(&result, "This site has no known URLs yet"));
+
+    know(
+        &tmp,
+        &store,
+        &[
+            "/blog/first-post/",
+            "/about/",
+            "/contact/",
+            "/products/widget/",
+            "/blog/?page=2",
+        ],
+    );
+    let result = run(&store, "uncrawled", &ReportParams::default()).unwrap();
+    assert_eq!(
+        rows(&result, "urls"),
+        vec![
+            json!({"path": "/contact/", "query": null, "source": "import", "lastmod": null, "listed_since": null,
+                   "last_crawled": null, "fetched_as": null, "fetched_status": null}),
+            json!({"path": "/products/widget/", "query": null, "source": "import", "lastmod": null, "listed_since": null,
+                   "last_crawled": null, "fetched_as": null, "fetched_status": null}),
+        ]
+    );
+    assert_eq!(
+        Json::Object(table(&result, "urls").totals.clone()),
+        json!({"known": 5, "crawled": 3, "uncrawled": 2})
+    );
+    assert_eq!(
+        rows(&result, "directories"),
+        vec![
+            json!({"directory": "/contact/", "known": 1, "crawled": 0, "uncrawled": 1, "share": 100.0}),
+            json!({"directory": "/products/", "known": 1, "crawled": 0, "uncrawled": 1, "share": 100.0}),
+            json!({"directory": "/about/", "known": 1, "crawled": 1, "uncrawled": 0, "share": 0.0}),
+            json!({"directory": "/blog/", "known": 2, "crawled": 2, "uncrawled": 0, "share": 0.0}),
+        ]
+    );
+    assert_eq!(
+        rows(&result, "by_sitemap"),
+        vec![json!({"sitemap": "import", "known": 5, "crawled": 3, "uncrawled": 2, "share": 40.0})]
+    );
+    // The post was fetched, but its last answer was a 404: a known URL that
+    // is not a page.
+    assert_eq!(
+        rows(&result, "problems"),
+        vec![
+            json!({"path": "/blog/first-post/", "query": null, "status": 404, "hits": 3,
+                    "last_seen": "2026-11-15 09:00:00", "source": "import"})
+        ]
+    );
+    assert!(has_note(
+        &result,
+        "Known URLs: 5 (5 from a list imported on "
+    ));
+    assert!(has_note(
+        &result,
+        "1 known URL(s) last answered the crawlers with a redirect or an error"
+    ));
+
+    // On the second day only one known URL was fetched. The others say when
+    // they last were, from the day before.
+    let second_day = ReportParams {
+        from: Some(Bound::day(NaiveDate::from_ymd_opt(2026, 11, 15).unwrap())),
+        ..Default::default()
+    };
+    let result = run(&store, "uncrawled", &second_day).unwrap();
+    let listed: Vec<(String, Json)> = rows(&result, "urls")
+        .into_iter()
+        .map(|r| {
+            (
+                format!(
+                    "{}{}",
+                    r["path"].as_str().unwrap(),
+                    r["query"]
+                        .as_str()
+                        .map(|q| format!("?{q}"))
+                        .unwrap_or_default()
+                ),
+                r["last_crawled"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        listed,
+        vec![
+            ("/contact/".to_owned(), Json::Null),
+            ("/products/widget/".to_owned(), Json::Null),
+            ("/blog/?page=2".to_owned(), json!("2026-11-14 10:03:00")),
+            ("/about/".to_owned(), json!("2026-11-14 10:07:00")),
+        ]
+    );
+
+    // The path filter narrows the known URLs too.
+    let products = ReportParams {
+        filters: Filters {
+            path_prefix: Some("/products/".into()),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let result = run(&store, "uncrawled", &products).unwrap();
+    assert_eq!(rows(&result, "urls").len(), 1);
+    assert_eq!(table(&result, "urls").totals["known"], 1);
+}
+
+#[test]
+fn orphan_urls_are_fetched_but_not_known() {
+    let (tmp, store) = crawl_fixture("report-orphans");
+
+    // With nothing known, every page would be an orphan; none is listed.
+    let result = run(&store, "orphan-urls", &ReportParams::default()).unwrap();
+    assert!(rows(&result, "urls").is_empty());
+    assert!(has_note(&result, "This site has no known URLs yet"));
+
+    know(&tmp, &store, &["/about/", "/contact/"]);
+    // On the first day the post answered 200. The redirect, the script,
+    // robots.txt, the sitemap and the paginated URL are not orphans.
+    let first_day = ReportParams {
+        to: Some(Bound::day(NaiveDate::from_ymd_opt(2026, 11, 14).unwrap())),
+        ..Default::default()
+    };
+    let result = run(&store, "orphan-urls", &first_day).unwrap();
+    assert_eq!(
+        rows(&result, "urls"),
+        vec![json!({"path": "/blog/first-post/", "hits": 2, "bots": 1,
+                   "first_seen": "2026-11-14 10:01:00", "last_seen": "2026-11-14 10:02:00",
+                   "last_status": 200, "known_as": null})]
+    );
+    assert_eq!(
+        Json::Object(table(&result, "urls").totals.clone()),
+        json!({"urls": 1, "hits": 2})
+    );
+    assert_eq!(
+        rows(&result, "directories"),
+        vec![
+            json!({"directory": "/blog/", "urls": 1, "hits": 2, "last_seen": "2026-11-14 10:02:00"})
+        ]
+    );
+    assert!(has_note(&result, "1 crawled URL(s) with a query string"));
+
+    // Over both days its last answer was a 404, so it is no longer one.
+    let result = run(&store, "orphan-urls", &ReportParams::default()).unwrap();
+    assert!(rows(&result, "urls").is_empty());
+
+    // Once the post is known, nothing is left.
+    know(&tmp, &store, &["/about/", "/blog/first-post/"]);
+    let result = run(&store, "orphan-urls", &first_day).unwrap();
+    assert!(rows(&result, "urls").is_empty());
+}
+
+#[test]
+fn near_misses_are_pointed_out_or_matched_loosely() {
+    let (tmp, store) = crawl_fixture("report-url-match");
+    // The list has the wrong letter case for one page, a trailing slash the
+    // site redirects away from on another, and a page nobody fetched.
+    know(&tmp, &store, &["/About", "/old-page/", "/contact"]);
+    let first_day = |url_match| ReportParams {
+        to: Some(Bound::day(NaiveDate::from_ymd_opt(2026, 11, 14).unwrap())),
+        url_match,
+        ..Default::default()
+    };
+    let near = |result: &ReportResult| -> Vec<(String, Json, Json)> {
+        rows(result, "urls")
+            .into_iter()
+            .map(|r| {
+                (
+                    r["path"].as_str().unwrap().to_owned(),
+                    r["fetched_as"].clone(),
+                    r["fetched_status"].clone(),
+                )
+            })
+            .collect()
+    };
+
+    // Exactly: none was fetched as written, and two say what was fetched instead.
+    let exact = run(&store, "uncrawled", &first_day(None)).unwrap();
+    assert_eq!(
+        near(&exact),
+        vec![
+            ("/About".to_owned(), json!("/about/"), json!(200)),
+            ("/contact".to_owned(), Json::Null, Json::Null),
+            ("/old-page/".to_owned(), json!("/old-page"), json!(301)),
+        ]
+    );
+    assert_eq!(table(&exact, "urls").totals["uncrawled"], 3);
+    assert!(has_note(
+        &exact,
+        "2 uncrawled URL(s) were fetched at an address that differs only"
+    ));
+    assert_eq!(
+        run(&store, "uncrawled", &first_day(Some(UrlMatch::Exact)))
+            .unwrap()
+            .tables,
+        exact.tables
+    );
+
+    let orphans = run(&store, "orphan-urls", &first_day(None)).unwrap();
+    let listed: Vec<(String, Json)> = rows(&orphans, "urls")
+        .into_iter()
+        .map(|r| {
+            (
+                r["path"].as_str().unwrap().to_owned(),
+                r["known_as"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        listed,
+        vec![
+            ("/blog/first-post/".to_owned(), Json::Null),
+            ("/about/".to_owned(), json!("/About")),
+        ]
+    );
+    assert!(has_note(
+        &orphans,
+        "1 orphan(s) differ from a known URL only"
+    ));
+
+    // Loosely: the two near misses count as crawled, and are not orphans.
+    let loose = run(&store, "uncrawled", &first_day(Some(UrlMatch::Loose))).unwrap();
+    assert_eq!(
+        rows(&loose, "urls"),
+        vec![
+            json!({"path": "/contact", "query": null, "source": "import", "lastmod": null, "listed_since": null,
+                    "last_crawled": null})
+        ]
+    );
+    assert_eq!(
+        Json::Object(table(&loose, "urls").totals.clone()),
+        json!({"known": 3, "crawled": 2, "uncrawled": 1})
+    );
+    assert!(has_note(&loose, "Known URLs: 3"));
+    assert!(
+        loose
+            .notes
+            .iter()
+            .any(|n| n.contains("Loose matching is on"))
+    );
+    // A problem entry is a known URL fetched exactly as listed, and none was.
+    assert!(rows(&loose, "problems").is_empty());
+
+    let orphans = run(&store, "orphan-urls", &first_day(Some(UrlMatch::Loose))).unwrap();
+    assert_eq!(rows(&orphans, "urls").len(), 1);
+    assert_eq!(rows(&orphans, "urls")[0]["path"], "/blog/first-post/");
+    assert!(rows(&orphans, "urls")[0].get("known_as").is_none());
+}
+
 #[test]
 fn undeclared_lists_browsers_from_hosting_networks() {
     // .20 asks for 25 pages (one is missing, so 24 count) and a stylesheet from a hosting network, with two

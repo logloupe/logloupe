@@ -23,7 +23,7 @@ use crate::error::{Error, Result};
 use crate::ingest::IngestOptions;
 use crate::maintain;
 use crate::remote::{self, FetchOptions, Transport};
-use crate::report::{self, Bound, Filters, Granularity, ReportParams, blocklist};
+use crate::report::{self, Bound, Filters, Granularity, ReportParams, UrlMatch, blocklist};
 use crate::store::{DataDir, Mode, OpenOptions, Store};
 
 /// Protocol revisions this server speaks, newest first.
@@ -199,6 +199,7 @@ impl Server {
         let params = ReportParams {
             granularity: args.granularity,
             threshold: args.threshold,
+            url_match: args.url_match,
             table: args.table,
             sort: args.sort,
             descending: args.descending,
@@ -380,6 +381,7 @@ struct ReportArgs {
     scope: Scope,
     granularity: Option<Granularity>,
     threshold: Option<u64>,
+    url_match: Option<UrlMatch>,
     table: Option<String>,
     sort: Option<String>,
     #[serde(default)]
@@ -533,6 +535,8 @@ fn read_only_tools() -> Vec<Json> {
                                  "description": "Bucket size for time series." },
                 "threshold": { "type": "integer",
                                "description": "Bursts report only: requests a minute from one address that count as a burst." },
+                "url_match": { "type": "string", "enum": ["exact", "loose"],
+                               "description": "uncrawled and orphan-urls reports only: loose ignores a trailing slash and the letter case of the path when comparing crawled URLs with known ones. Default exact." },
                 "table": { "type": "string", "description": "Return only this table." },
                 "sort": { "type": "string",
                           "description": "Order rows by this column, smallest first, instead of the usual order." },

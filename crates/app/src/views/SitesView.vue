@@ -2,7 +2,8 @@
 // Sites: list with coverage and size, add, edit, delete.
 import { onMounted, reactive, ref } from 'vue'
 import { api, errorMessage, type SettingsPatch, type SiteStats } from '../api'
-import { loadSites, selectSite, state } from '../state'
+import { loadSites, refreshReports, selectSite, state } from '../state'
+import KnownUrls from '../components/KnownUrls.vue'
 import { formatBytes, formatNumber, formatUtc } from '../format'
 
 const emit = defineEmits<{ open: [view: string] }>()
@@ -276,6 +277,8 @@ function open(slug: string, view: string) {
           />
           <UAlert v-if="formError" color="error" variant="subtle" :title="formError" />
         </form>
+        <!-- Stored as soon as it is fetched or imported; Save is only for the settings above. -->
+        <KnownUrls v-if="editing" :slug="editing" class="mt-5" @changed="refreshReports" />
       </template>
       <template #footer>
         <div class="flex w-full justify-end gap-2">
